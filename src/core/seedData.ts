@@ -55,7 +55,7 @@ export function createSeedWorkspaceState(referenceDate = new Date()): WorkspaceS
     goals: [
       {
         id: 'goal_product_v2',
-        title: 'Ship Meridian Architecture Release',
+        title: 'Ship Xeonium Architecture Release',
         description:
           'Complete core specification, local-first storage migration, and end-to-end performance audit before launch.',
         targetDate: addDays(today, 28),

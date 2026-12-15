@@ -612,14 +612,10 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('calendar')}
-            className="flex items-center gap-2 text-left whitespace-nowrap shrink-0"
+            className="flex items-center text-left whitespace-nowrap shrink-0"
           >
-            <span
-              aria-hidden="true"
-              className={`w-2.5 h-2.5 rounded-xs ${workspaceAccent.swatch}`}
-            />
             <span className="text-base font-bold tracking-tight text-slate-900">
-              Meridian
+              Xeonium
             </span>
           </button>
         </div>

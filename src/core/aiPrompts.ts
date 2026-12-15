@@ -29,7 +29,7 @@ export function generateAiPrompt(
     .join('\n');
 
   if (kind === 'goal_breakdown') {
-    return `You are helping me plan a project inside Meridian Personal Execution OS.
+    return `You are helping me plan a project inside Xeonium Personal Execution OS.
 Return ONLY valid JSON matching the exact schema below (no markdown prose outside JSON, no extra keys).
 
 Target Goal to break down: [REPLACE WITH YOUR GOAL AND DEADLINE]
@@ -77,7 +77,7 @@ Rules:
   }
 
   if (kind === 'week_schedule') {
-    return `You are scheduling focused goal blocks inside Meridian Personal Execution OS for the week starting ${today}.
+    return `You are scheduling focused goal blocks inside Xeonium Personal Execution OS for the week starting ${today}.
 Return ONLY valid JSON matching the exact schema below (no extra keys).
 
 My Sleep Window: Wake ${formatMinutesToTime(state.sleepConfig.wakeMinute)}, Sleep ${formatMinutesToTime(state.sleepConfig.sleepMinute)}.
@@ -108,7 +108,7 @@ Rules:
 - Schedule 1–3 focused blocks per day leaving healthy Clean Time margin.`;
   }
 
-  return `Extract all holidays, vacations, or off-days from the text below into Meridian Personal Execution OS JSON format.
+  return `Extract all holidays, vacations, or off-days from the text below into Xeonium Personal Execution OS JSON format.
 Return ONLY valid JSON matching the exact schema below (no extra keys).
 
 Paste calendar/holiday text here:
