@@ -6,6 +6,8 @@ import type {
   WorkspaceState,
 } from './types';
 
+z.config({ jitless: true });
+
 export const CURRENT_SCHEMA_VERSION = 1;
 export const MAX_IMAGE_RAW_BYTES = 5 * 1024 * 1024; // 5 MB raw upload cap
 export const MAX_JSON_PAYLOAD_BYTES = 15 * 1024 * 1024; // 15 MB backup cap
