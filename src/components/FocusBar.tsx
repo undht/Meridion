@@ -42,7 +42,7 @@ export const FocusBar: React.FC<FocusBarProps> = ({
   return (
     <div
       data-testid="focus-execution-bar"
-      className="bg-slate-900 text-white border-b border-slate-800 px-5 py-2.5 shrink-0"
+      className="bg-slate-900 dark:bg-[#18181b] text-white border-b border-slate-800 dark:border-zinc-800 px-5 py-2.5 shrink-0"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">

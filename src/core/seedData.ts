@@ -2,6 +2,72 @@ import { addDays, formatDateKey, getWeekStartKey } from './cleanTime';
 import { CURRENT_SCHEMA_VERSION } from './security';
 import type { WorkspaceState } from './types';
 
+const SEED_ROUTINE_IDS = new Set([
+  'rtn_day_morning',
+  'rtn_day_afternoon',
+  'rtn_evening_reset',
+]);
+const SEED_HOLIDAY_IDS = new Set(['hol_recharge']);
+const SEED_GOAL_IDS = new Set([
+  'goal_product_v2',
+  'goal_studio',
+  'goal_conditioning',
+]);
+const SEED_BLOCK_IDS = new Set([
+  'blk_today_morning',
+  'blk_today_evening',
+  'blk_tomorrow_morning',
+  'blk_tomorrow_eve',
+  'blk_yesterday_done',
+  'blk_week_end',
+]);
+const SEED_NOTE_IDS = new Set([
+  'note_weekly_priorities',
+  'note_arch_principles',
+  'note_studio_bom',
+  'note_reading_queue',
+]);
+
+export function createEmptyWorkspaceState(): WorkspaceState {
+  return {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    sleepConfig: {
+      sleepTargetHours: 8,
+      wakeMinute: 420, // 07:00
+      sleepMinute: 1380, // 23:00
+    },
+    routines: [],
+    holidays: [],
+    goals: [],
+    tasks: [],
+    blocks: [],
+    sessionLogs: [],
+    notes: [],
+    personalization: {
+      motto: '',
+      accentColor: 'blue',
+      coverImageId: null,
+      showCoverBanner: false,
+    },
+  };
+}
+
+export function isUntouchedSeedWorkspace(state: WorkspaceState): boolean {
+  const hasSeedData =
+    state.goals.length > 0 ||
+    state.routines.length > 0 ||
+    state.blocks.length > 0 ||
+    state.notes.length > 0;
+  if (!hasSeedData) return false;
+  return (
+    state.routines.every((r) => SEED_ROUTINE_IDS.has(r.id)) &&
+    state.holidays.every((h) => SEED_HOLIDAY_IDS.has(h.id)) &&
+    state.goals.every((g) => SEED_GOAL_IDS.has(g.id)) &&
+    state.blocks.every((b) => SEED_BLOCK_IDS.has(b.id)) &&
+    state.notes.every((n) => SEED_NOTE_IDS.has(n.id))
+  );
+}
+
 export function createSeedWorkspaceState(referenceDate = new Date()): WorkspaceState {
   const today = formatDateKey(referenceDate);
   const weekStart = getWeekStartKey(today);

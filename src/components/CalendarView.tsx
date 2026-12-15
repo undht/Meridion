@@ -82,6 +82,13 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
+function formatHourGutterLabel(hour: number): string {
+  if (hour === 0) return '';
+  if (hour < 12) return `${hour} AM`;
+  if (hour === 12) return '12 PM';
+  return `${hour - 12} PM`;
+}
+
 interface DragOperation {
   mode: 'move' | 'resize' | 'create';
   blockId?: string;
@@ -120,6 +127,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [editingBlock, setEditingBlock] = useState<CalendarBlock | null>(null);
   const [isNewBlockModal, setIsNewBlockModal] = useState(false);
   const [dropHoverDate, setDropHoverDate] = useState<string | null>(null);
+  const [nowMinute, setNowMinute] = useState(() => {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  });
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const hasScrolledRef = useRef(false);
@@ -132,6 +143,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       scrollRef.current.scrollTop = targetTop;
     }
   }, [sleepConfig.wakeMinute]);
+
+  // Keep current-time line synced every minute
+  React.useEffect(() => {
+    const id = setInterval(() => {
+      const now = new Date();
+      setNowMinute(now.getHours() * 60 + now.getMinutes());
+    }, 30_000);
+    return () => clearInterval(id);
+  }, []);
 
   const todayKey = useMemo(() => formatDateKey(new Date()), []);
   const weekStartKey = useMemo(() => getWeekStartKey(selectedDate), [selectedDate]);
@@ -399,23 +419,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }, [visibleDates]);
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-white">
+    <div className="flex flex-col h-full min-h-0 bg-white dark:bg-[#141416]">
       {/* Contextual Calendar Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-slate-200 bg-white shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] shrink-0">
         <div className="flex items-center gap-3">
-          <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden">
+          <div className="flex items-center border border-slate-200 dark:border-zinc-700 rounded-lg overflow-hidden">
             <button
               type="button"
               onClick={() => handleNavigate(-1)}
               aria-label="Previous period"
-              className="p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+              className="p-2 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={() => onSelectDate(todayKey)}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 border-x border-slate-200 whitespace-nowrap"
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 border-x border-slate-200 dark:border-zinc-700 whitespace-nowrap"
             >
               Today
             </button>
@@ -423,13 +443,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               type="button"
               onClick={() => handleNavigate(1)}
               aria-label="Next period"
-              className="p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+              className="p-2 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition-colors"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 
-          <h2 className="text-base font-semibold text-slate-900 tracking-tight whitespace-nowrap">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-100 tracking-tight whitespace-nowrap">
             {rangeHeading}
           </h2>
         </div>
@@ -439,15 +459,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <div
             role="group"
             aria-label="Calendar view mode"
-            className="flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200/80"
+            className="flex items-center p-0.5 bg-slate-100 dark:bg-zinc-900 rounded-lg border border-slate-200/80 dark:border-zinc-800"
           >
             <button
               type="button"
               onClick={() => setViewMode('day')}
               className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 viewMode === 'day'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-zinc-100 shadow-xs'
+                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
               }`}
             >
               Day
@@ -457,8 +477,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               onClick={() => setViewMode('week')}
               className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 viewMode === 'week'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-zinc-100 shadow-xs'
+                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
               }`}
             >
               Week
@@ -472,8 +492,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             aria-pressed={showGhostOverlay}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
               showGhostOverlay
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                ? 'bg-slate-900 text-white border-slate-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
+                : 'bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800'
             }`}
           >
             <Ghost className="w-3.5 h-3.5" />
@@ -481,12 +501,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </button>
 
           {/* 3-min Reset Option */}
-          <label className="hidden xl:inline-flex items-center gap-1.5 text-xs text-slate-600 select-none cursor-pointer px-2 py-1 rounded-md hover:bg-slate-50">
+          <label className="hidden xl:inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-zinc-300 select-none cursor-pointer px-2 py-1 rounded-md hover:bg-slate-50 dark:hover:bg-zinc-800">
             <input
               type="checkbox"
               checked={useResetCountdown}
               onChange={(e) => setUseResetCountdown(e.target.checked)}
-              className="rounded border-slate-300 text-slate-900 focus:ring-blue-600"
+              className="rounded border-slate-300 dark:border-zinc-600 text-slate-900 focus:ring-blue-600"
             />
             <span className="whitespace-nowrap">3m focus reset</span>
           </label>
@@ -495,7 +515,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             type="button"
             onClick={() => setShowTaskDrawer((v) => !v)}
             aria-label={showTaskDrawer ? 'Hide task drawer' : 'Show task drawer'}
-            className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+            className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700 rounded-lg hover:bg-slate-50 dark:hover:bg-zinc-800 whitespace-nowrap"
           >
             {showTaskDrawer ? (
               <PanelRightClose className="w-3.5 h-3.5" />
@@ -508,7 +528,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <button
             type="button"
             onClick={openQuickCreateModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
             New Block
@@ -520,38 +540,38 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {showGhostOverlay && (
         <div
           data-testid="plan-vs-reality-strip"
-          className="px-5 py-3 bg-slate-50 border-b border-slate-200 shrink-0"
+          className="px-5 py-3 bg-slate-50 dark:bg-zinc-900 border-b border-slate-200 dark:border-zinc-800 shrink-0"
         >
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4 text-xs">
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-slate-900 dark:text-zinc-100">
                 Plan vs. Reality Audit
               </span>
-              <span className="text-slate-500">
+              <span className="text-slate-500 dark:text-zinc-400">
                 Planned{' '}
-                <strong className="font-mono tabular-nums text-slate-900">
+                <strong className="font-mono tabular-nums text-slate-900 dark:text-zinc-100">
                   {formatDurationCompact(realityAudit.totalPlannedMinutes)}
                 </strong>
               </span>
-              <span aria-hidden="true" className="text-slate-300">
+              <span aria-hidden="true" className="text-slate-300 dark:text-zinc-700">
                 ·
               </span>
-              <span className="text-slate-500">
+              <span className="text-slate-500 dark:text-zinc-400">
                 Logged{' '}
-                <strong className="font-mono tabular-nums text-slate-900">
+                <strong className="font-mono tabular-nums text-slate-900 dark:text-zinc-100">
                   {formatDurationCompact(realityAudit.totalActualMinutes)}
                 </strong>
               </span>
-              <span aria-hidden="true" className="text-slate-300">
+              <span aria-hidden="true" className="text-slate-300 dark:text-zinc-700">
                 ·
               </span>
-              <span className="text-slate-500">
+              <span className="text-slate-500 dark:text-zinc-400">
                 Drift{' '}
                 <strong
                   className={`font-mono tabular-nums ${
                     realityAudit.totalDriftMinutes >= 0
-                      ? 'text-emerald-700'
-                      : 'text-amber-700'
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-amber-700 dark:text-amber-400'
                   }`}
                 >
                   {realityAudit.totalDriftMinutes > 0 ? '+' : ''}
@@ -566,10 +586,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 return (
                   <div key={item.goalId} className="flex items-center gap-1.5">
                     <span className={`w-2 h-2 rounded-xs ${style.swatch}`} />
-                    <span className="text-slate-700 font-medium truncate max-w-[160px]">
+                    <span className="text-slate-700 dark:text-zinc-300 font-medium truncate max-w-[160px]">
                       {item.goalTitle}
                     </span>
-                    <span className="font-mono tabular-nums text-slate-500">
+                    <span className="font-mono tabular-nums text-slate-500 dark:text-zinc-400">
                       {formatDurationCompact(item.actualMinutes)} /{' '}
                       {formatDurationCompact(item.plannedMinutes)}
                     </span>
@@ -591,8 +611,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             }`}
           >
           {/* Day Column Headers */}
-          <div className="flex border-b border-slate-200 bg-slate-50/70 shrink-0 pr-[10px]">
-            <div className="w-16 shrink-0 border-r border-slate-200 flex items-center justify-center text-[11px] font-mono text-slate-400">
+          <div className="flex border-b border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-[#18181b] shrink-0 pr-[10px]">
+            <div className="w-16 shrink-0 border-r border-slate-200 dark:border-zinc-800 flex items-center justify-center text-[11px] font-medium text-slate-400 dark:text-zinc-500">
               Time
             </div>
             <div
@@ -608,8 +628,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 return (
                   <div
                     key={dk}
-                    className={`px-2 py-2 border-r last:border-r-0 border-slate-200 min-w-0 overflow-hidden ${
-                      isToday ? 'bg-blue-50/60' : ''
+                    className={`px-2 py-2 border-r last:border-r-0 border-slate-200 dark:border-zinc-800 min-w-0 overflow-hidden ${
+                      isToday ? 'bg-blue-50/60 dark:bg-blue-950/30' : ''
                     }`}
                   >
                     <button
@@ -619,14 +639,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     >
                       <span
                         className={`text-xs font-medium shrink-0 ${
-                          isToday ? 'text-blue-700' : 'text-slate-500'
+                          isToday
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : 'text-slate-500 dark:text-zinc-400'
                         }`}
                       >
                         {SHORT_DAYS[dt.getDay()]}
                       </span>
                       <span
                         className={`text-sm font-semibold font-mono tabular-nums shrink-0 ${
-                          isToday ? 'text-blue-700' : 'text-slate-900'
+                          isToday
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : 'text-slate-900 dark:text-zinc-100'
                         }`}
                       >
                         {dt.getDate()}
@@ -636,14 +660,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     {budget && (
                       <div
                         title="Clean Time remaining this day"
-                        className="text-[11px] font-mono tabular-nums text-slate-500 truncate mt-0.5"
+                        className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-zinc-400 truncate mt-0.5"
                       >
                         {formatDurationCompact(budget.cleanTimeMinutes)} free
                       </div>
                     )}
 
                     {budget?.isHoliday && (
-                      <div className="mt-0.5 text-[11px] font-medium text-emerald-700 truncate">
+                      <div className="mt-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 truncate">
                         Holiday: {budget.holidayLabel}
                       </div>
                     )}
@@ -656,7 +680,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           {/* Scrollable 24-hour Grid */}
           <div
             ref={scrollRef}
-            className="flex-1 overflow-y-auto select-none relative"
+            className="flex-1 overflow-y-auto select-none relative bg-white dark:bg-[#141416]"
             onPointerMove={handleGridPointerMove}
             onPointerUp={handleGridPointerUp}
             onPointerLeave={handleGridPointerUp}
@@ -666,14 +690,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               style={{ height: `${24 * HOUR_HEIGHT}px` }}
             >
               {/* Left Time Gutter */}
-              <div className="w-16 shrink-0 border-r border-slate-200 relative bg-white">
+              <div className="w-16 shrink-0 border-r border-slate-200 dark:border-zinc-800 relative bg-white dark:bg-[#141416]">
                 {HOURS.map((h) => (
                   <div
                     key={h}
-                    className="absolute right-2 -translate-y-2 text-[11px] font-mono tabular-nums text-slate-400"
+                    className="absolute right-2.5 -translate-y-2 text-[11px] font-medium tabular-nums text-slate-400 dark:text-zinc-500"
                     style={{ top: `${h * HOUR_HEIGHT}px` }}
                   >
-                    {h === 0 ? '' : `${String(h).padStart(2, '0')}:00`}
+                    {formatHourGutterLabel(h)}
                   </div>
                 ))}
               </div>
@@ -694,6 +718,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   const dayLogs = showGhostOverlay
                     ? sessionLogs.filter((l) => l.date === dk)
                     : [];
+                  const isToday = dk === todayKey;
 
                   return (
                     <div
@@ -708,44 +733,58 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         if (dropHoverDate === dk) setDropHoverDate(null);
                       }}
                       onDrop={(e) => handleTaskDropOnColumn(e, dk)}
-                      className={`relative border-r last:border-r-0 border-slate-200 transition-colors ${
-                        dropHoverDate === dk ? 'bg-blue-50/40' : 'bg-white'
+                      className={`relative border-r last:border-r-0 border-slate-200 dark:border-zinc-800 transition-colors ${
+                        dropHoverDate === dk
+                          ? 'bg-blue-50/40 dark:bg-blue-950/25'
+                          : 'bg-white dark:bg-[#141416]'
                       }`}
                     >
-                      {/* Hour horizontal guide lines */}
-                      {HOURS.map((h) => (
-                        <div
-                          key={h}
-                          className="absolute inset-x-0 border-t border-slate-100 pointer-events-none"
-                          style={{ top: `${h * HOUR_HEIGHT}px`, height: `${HOUR_HEIGHT}px` }}
-                        />
-                      ))}
-
-                      {/* Sleep Baseline Shading (muted, non-interactive) */}
+                      {/* Sleep Baseline Shading (behind hour lines so every hour line remains crisp) */}
                       {sleepIntervals.map((iv, idx) => (
                         <div
                           key={`sleep_${idx}`}
                           aria-hidden="true"
-                          className="absolute inset-x-0 bg-slate-100/80 pointer-events-none"
+                          className="absolute inset-x-0 bg-slate-100/75 dark:bg-zinc-900/65 pointer-events-none z-0"
                           style={{
                             top: `${iv.start * MINUTE_HEIGHT}px`,
                             height: `${(iv.end - iv.start) * MINUTE_HEIGHT}px`,
                           }}
                         >
                           {iv.end - iv.start >= 90 && (
-                            <span className="block px-2 pt-1 text-[10px] font-mono text-slate-400">
+                            <span className="block px-2 pt-1 text-[10px] font-medium text-slate-400 dark:text-zinc-600">
                               Sleep baseline
                             </span>
                           )}
                         </div>
                       ))}
 
+                      {/* Crisp Hour Horizontal Separator Lines */}
+                      {HOURS.map((h) => (
+                        <div
+                          key={h}
+                          className="absolute inset-x-0 border-t border-slate-200/90 dark:border-zinc-800 pointer-events-none z-[1]"
+                          style={{ top: `${h * HOUR_HEIGHT}px`, height: `${HOUR_HEIGHT}px` }}
+                        />
+                      ))}
+
+                      {/* Live Current-Time Red Line & Dot */}
+                      {isToday && (
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-x-0 z-30 pointer-events-none flex items-center"
+                          style={{ top: `${nowMinute * MINUTE_HEIGHT}px` }}
+                        >
+                          <span className="-ml-1.5 w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0 shadow-xs" />
+                          <div className="flex-1 h-[2px] bg-rose-500" />
+                        </div>
+                      )}
+
                       {/* Recurring Routine Masking Blocks — strictly muted neutral grey */}
                       {budget?.activeRoutines.map((r, idx) => (
                         <div
                           key={`rtn_${r.routineId}_${idx}`}
                           data-routine-block="true"
-                          className="absolute left-1 right-1 rounded-md bg-slate-200/75 border border-slate-300/80 text-slate-600 routine-hatch px-2 py-1 pointer-events-none overflow-hidden"
+                          className="absolute left-1 right-1 rounded-md bg-slate-200/75 dark:bg-zinc-800/80 border border-slate-300/80 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 routine-hatch px-2 py-1 pointer-events-none overflow-hidden z-10"
                           style={{
                             top: `${r.startMinute * MINUTE_HEIGHT + 1}px`,
                             height: `${Math.max(
@@ -754,11 +793,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             )}px`,
                           }}
                         >
-                          <div className="text-[11px] font-medium text-slate-600 truncate">
+                          <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-300 truncate">
                             {r.label}
                           </div>
                           {r.endMinute - r.startMinute >= 45 && (
-                            <div className="text-[10px] font-mono tabular-nums text-slate-500">
+                            <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-zinc-400">
                               {formatMinutesToTime(r.startMinute)}–
                               {formatMinutesToTime(r.endMinute)}
                             </div>
@@ -784,7 +823,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               )}px`,
                             }}
                           >
-                            <div className="text-[10px] font-mono text-slate-600 truncate">
+                            <div className="text-[10px] font-mono text-slate-600 dark:text-zinc-300 truncate">
                               Planned: {g.title}
                             </div>
                           </div>
@@ -795,7 +834,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       {dayLogs.map((log) => (
                         <div
                           key={`log_${log.id}`}
-                          className="absolute right-1.5 w-2 rounded-full bg-slate-900/75 z-30 pointer-events-none"
+                          className="absolute right-1.5 w-2 rounded-full bg-slate-900/75 dark:bg-zinc-200/80 z-30 pointer-events-none"
                           title={`Logged ${log.actualMinutes}m (${log.outcome})`}
                           style={{
                             top: `${log.actualStartMinute * MINUTE_HEIGHT + 2}px`,
@@ -822,7 +861,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             )}px`,
                           }}
                         >
-                          <span className="text-[11px] font-mono font-medium text-blue-900">
+                          <span className="text-[11px] font-mono font-medium text-blue-900 dark:text-blue-200">
                             {formatMinutesToTime(
                               Math.min(dragOp.anchorMinute, dragOp.currentMinute)
                             )}{' '}
@@ -879,7 +918,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               setIsNewBlockModal(false);
                             }}
                             className={`absolute left-1.5 right-1.5 rounded-md border ${style.blockBg} ${style.blockBorder} ${style.blockText} px-2 py-1 z-20 cursor-grab active:cursor-grabbing shadow-xs transition-shadow group overflow-hidden ${
-                              isFocusing ? 'ring-2 ring-slate-900 ring-offset-1' : ''
+                              isFocusing ? 'ring-2 ring-slate-900 dark:ring-zinc-100 ring-offset-1 dark:ring-offset-[#141416]' : ''
                             } ${showGhostOverlay ? 'opacity-90' : ''}`}
                             style={{
                               top: `${displayStart * MINUTE_HEIGHT + 1}px`,
@@ -1002,19 +1041,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         {showTaskDrawer && (
           <aside
             aria-label="Drag tasks onto calendar"
-            className="hidden lg:flex flex-col w-64 shrink-0 border-l border-slate-200 bg-slate-50/70"
+            className="hidden lg:flex flex-col w-64 shrink-0 border-l border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-[#18181b]"
           >
-            <div className="px-4 py-3 border-b border-slate-200">
-              <h3 className="text-xs font-semibold text-slate-900">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-zinc-800">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
                 Ready to Schedule
               </h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
                 Drag any task onto the grid to allocate Clean Time.
               </p>
             </div>
             <div className="flex-1 overflow-y-auto p-3 space-y-2">
               {unscheduledTasks.length === 0 ? (
-                <p className="text-xs text-slate-500 px-1 py-4">
+                <p className="text-xs text-slate-500 dark:text-zinc-400 px-1 py-4">
                   All active tasks are scheduled or completed.
                 </p>
               ) : (
@@ -1039,15 +1078,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         );
                         e.dataTransfer.effectAllowed = 'copy';
                       }}
-                      className="group bg-white border border-slate-200 rounded-lg px-2.5 py-2 hover:border-slate-300 cursor-grab active:cursor-grabbing transition-colors"
+                      className="group bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-lg px-2.5 py-2 hover:border-slate-300 dark:hover:border-zinc-700 cursor-grab active:cursor-grabbing transition-colors"
                     >
                       <div className="flex items-start gap-2">
-                        <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                        <GripVertical className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0 mt-0.5" />
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-medium text-slate-800 leading-snug">
+                          <div className="text-xs font-medium text-slate-800 dark:text-zinc-200 leading-snug">
                             {task.title}
                           </div>
-                          <div className="flex items-center gap-1.5 mt-1 text-[11px] text-slate-500">
+                          <div className="flex items-center gap-1.5 mt-1 text-[11px] text-slate-500 dark:text-zinc-400">
                             <span className={`w-1.5 h-1.5 rounded-xs ${swatch}`} />
                             <span className="truncate">
                               {goal?.title ?? 'Goal'}
@@ -1160,18 +1199,18 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="block-modal-title"
-      className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-900/40 dark:bg-black/70 flex items-center justify-center p-4"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
-          <h3 id="block-modal-title" className="text-sm font-semibold text-slate-900">
+      <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl w-full max-w-md shadow-xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-zinc-800">
+          <h3 id="block-modal-title" className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
             {isNew ? 'Schedule Execution Block' : 'Edit Execution Block'}
           </h3>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close block editor"
-            className="p-1 text-slate-400 hover:text-slate-700 rounded"
+            className="p-1 text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200 rounded"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1179,7 +1218,7 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           {error && (
-            <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+            <div className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded-lg px-3 py-2">
               {error}
             </div>
           )}
@@ -1187,7 +1226,7 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
           <div>
             <label
               htmlFor="block-title-input"
-              className="block text-xs font-medium text-slate-700 mb-1"
+              className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1"
             >
               Block Title
             </label>
@@ -1199,7 +1238,7 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g., Draft system architecture spec"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
             />
           </div>
 
@@ -1207,7 +1246,7 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
             <div>
               <label
                 htmlFor="block-date-input"
-                className="block text-xs font-medium text-slate-700 mb-1"
+                className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1"
               >
                 Date
               </label>
@@ -1216,13 +1255,13 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-blue-600"
               />
             </div>
             <div>
               <label
                 htmlFor="block-start-input"
-                className="block text-xs font-medium text-slate-700 mb-1"
+                className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1"
               >
                 Start
               </label>
@@ -1232,13 +1271,13 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
                 step={900}
                 value={startStr}
                 onChange={(e) => setStartStr(e.target.value)}
-                className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-blue-600"
               />
             </div>
             <div>
               <label
                 htmlFor="block-end-input"
-                className="block text-xs font-medium text-slate-700 mb-1"
+                className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1"
               >
                 End
               </label>
@@ -1248,7 +1287,7 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
                 step={900}
                 value={endStr}
                 onChange={(e) => setEndStr(e.target.value)}
-                className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-blue-600"
               />
             </div>
           </div>
@@ -1256,7 +1295,7 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
           <div>
             <label
               htmlFor="block-goal-select"
-              className="block text-xs font-medium text-slate-700 mb-1"
+              className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1"
             >
               Linked Goal
             </label>
@@ -1269,7 +1308,7 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
                 const g = goals.find((item) => item.id === nextId);
                 if (g) setColor(g.color);
               }}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-blue-600"
+              className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-blue-600"
             >
               <option value="">No linked goal</option>
               {goals
@@ -1283,7 +1322,7 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
           </div>
 
           <div>
-            <span className="block text-xs font-medium text-slate-700 mb-1.5">
+            <span className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1.5">
               Accent Color
             </span>
             <div className="flex items-center gap-2">
@@ -1295,21 +1334,23 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
                   aria-label={`Select ${ACCENT_COLORS[c].label} color`}
                   aria-pressed={color === c}
                   className={`w-7 h-7 rounded-md ${ACCENT_COLORS[c].swatch} transition-transform ${
-                    color === c ? 'ring-2 ring-offset-2 ring-slate-900 scale-105' : 'opacity-80 hover:opacity-100'
+                    color === c
+                      ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-zinc-100 dark:ring-offset-zinc-900 scale-105'
+                      : 'opacity-80 hover:opacity-100'
                   }`}
                 />
               ))}
             </div>
           </div>
 
-          <div className="flex items-center justify-between pt-3 border-t border-slate-200">
+          <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-zinc-800">
             <div className="flex items-center gap-2">
               {!isNew && (
                 <>
                   <button
                     type="button"
                     onClick={() => onDelete(block.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 rounded-lg"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Delete
@@ -1317,7 +1358,7 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
                   <button
                     type="button"
                     onClick={() => onStartFocus(block)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 rounded-lg"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg"
                   >
                     <Clock className="w-3.5 h-3.5" />
                     Start Focus
@@ -1330,13 +1371,13 @@ const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-lg"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 rounded-lg"
               >
                 {isNew ? 'Schedule Block' : 'Save Changes'}
               </button>

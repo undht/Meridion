@@ -1,15 +1,14 @@
 @import "tailwindcss";
-@import "@fontsource/plus-jakarta-sans/400.css";
-@import "@fontsource/plus-jakarta-sans/500.css";
-@import "@fontsource/plus-jakarta-sans/600.css";
-@import "@fontsource/plus-jakarta-sans/700.css";
-@import "@fontsource/jetbrains-mono/400.css";
-@import "@fontsource/jetbrains-mono/500.css";
-@import "@fontsource/jetbrains-mono/600.css";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
 
 @layer base {
@@ -20,6 +19,14 @@
     font-family: var(--font-sans);
     color: #0f172a;
     background-color: #f8fafc;
+  }
+
+  html.dark,
+  html.dark body,
+  html.dark #root {
+    color-scheme: dark;
+    color: #f4f4f5;
+    background-color: #121214;
   }
 
   button,
@@ -46,6 +53,16 @@
   );
 }
 
+.dark .routine-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 6px,
+    rgba(255, 255, 255, 0.04) 6px,
+    rgba(255, 255, 255, 0.04) 12px
+  );
+}
+
 .ghost-outline {
   background-image: repeating-linear-gradient(
     45deg,
@@ -53,6 +70,16 @@
     transparent 5px,
     rgba(15, 23, 42, 0.04) 5px,
     rgba(15, 23, 42, 0.04) 10px
+  );
+}
+
+.dark .ghost-outline {
+  background-image: repeating-linear-gradient(
+    45deg,
+    transparent,
+    transparent 5px,
+    rgba(255, 255, 255, 0.04) 5px,
+    rgba(255, 255, 255, 0.04) 10px
   );
 }
 

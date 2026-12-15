@@ -83,10 +83,10 @@ export const NotesView: React.FC<NotesViewProps> = ({
     return (
       <article
         key={note.id}
-        className={`break-inside-avoid mb-4 rounded-xl border ${palette.cardBg} ${palette.cardBorder} p-4 transition-colors hover:border-slate-300 group`}
+        className={`break-inside-avoid mb-4 rounded-xl border ${palette.cardBg} ${palette.cardBorder} p-4 transition-colors hover:border-slate-300 dark:hover:border-zinc-600 group`}
       >
         <div className="flex items-start justify-between gap-2 mb-2.5">
-          <h3 className="text-sm font-semibold text-slate-900 leading-snug">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-zinc-100 leading-snug">
             {note.title || 'Untitled Note'}
           </h3>
           <div className="flex items-center gap-0.5 shrink-0">
@@ -102,8 +102,8 @@ export const NotesView: React.FC<NotesViewProps> = ({
               aria-label={note.pinned ? `Unpin ${note.title}` : `Pin ${note.title}`}
               className={`p-1 rounded transition-colors ${
                 note.pinned
-                  ? 'text-slate-900 bg-slate-900/10'
-                  : 'text-slate-400 hover:text-slate-700'
+                  ? 'text-slate-900 dark:text-zinc-100 bg-slate-900/10 dark:bg-white/15'
+                  : 'text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200'
               }`}
             >
               <Pin className="w-3.5 h-3.5" />
@@ -112,7 +112,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
               type="button"
               onClick={() => setEditingNote(note)}
               aria-label={`Edit ${note.title}`}
-              className="p-1 text-slate-400 hover:text-slate-800 rounded"
+              className="p-1 text-slate-400 dark:text-zinc-500 hover:text-slate-800 dark:hover:text-zinc-200 rounded"
             >
               <Pencil className="w-3.5 h-3.5" />
             </button>
@@ -120,7 +120,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
               type="button"
               onClick={() => onDeleteNote(note.id)}
               aria-label={`Delete ${note.title}`}
-              className="p-1 text-slate-400 hover:text-rose-600 rounded"
+              className="p-1 text-slate-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -146,12 +146,12 @@ export const NotesView: React.FC<NotesViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-slate-50/50">
+    <div className="flex flex-col h-full min-h-0 bg-slate-50/50 dark:bg-[#121214]">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 border-b border-slate-200 bg-white shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] shrink-0">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">Quick Notes</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-100">Quick Notes</h2>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
             Fast Markdown bullets and interactive checklists ·{' '}
             <span className="font-mono tabular-nums">{notes.length}</span> saved locally
           </p>
@@ -159,29 +159,29 @@ export const NotesView: React.FC<NotesViewProps> = ({
 
         <div className="flex items-center gap-2.5 flex-wrap">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter notes..."
               aria-label="Filter notes"
-              className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg w-48 focus:outline-none focus:bg-white focus:border-blue-600"
+              className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 border border-slate-200 dark:border-zinc-700 rounded-lg w-48 focus:outline-none focus:bg-white dark:focus:bg-zinc-950 focus:border-blue-600"
             />
           </div>
 
           <div
             role="group"
             aria-label="Filter notes by color"
-            className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg"
+            className="flex items-center gap-1 bg-slate-100 dark:bg-zinc-900 p-1 rounded-lg border border-transparent dark:border-zinc-800"
           >
             <button
               type="button"
               onClick={() => setColorFilter('all')}
               className={`px-2 py-0.5 text-[11px] font-medium rounded ${
                 colorFilter === 'all'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-zinc-100 shadow-xs'
+                  : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
               }`}
             >
               All
@@ -193,7 +193,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
                 onClick={() => setColorFilter(c)}
                 aria-label={`Filter ${NOTE_COLORS[c].label} notes`}
                 className={`w-4 h-4 rounded-sm ${NOTE_COLORS[c].swatch} ${
-                  colorFilter === c ? 'ring-2 ring-slate-900' : 'opacity-80'
+                  colorFilter === c ? 'ring-2 ring-slate-900 dark:ring-zinc-100' : 'opacity-80'
                 }`}
               />
             ))}
@@ -202,7 +202,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
           <button
             type="button"
             onClick={() => setComposerOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 rounded-lg whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
             New Note
@@ -218,7 +218,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
             <button
               type="button"
               onClick={() => setComposerOpen(true)}
-              className="w-full text-left px-4 py-3 bg-white border border-slate-200 hover:border-slate-300 rounded-xl text-sm text-slate-500 transition-colors"
+              className="w-full text-left px-4 py-3 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700 rounded-xl text-sm text-slate-500 dark:text-zinc-400 transition-colors"
             >
               Capture a quick note, bullet list, or checklist...
             </button>
@@ -235,7 +235,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Note title"
                 aria-label="Note title"
-                className="w-full text-sm font-semibold text-slate-900 bg-transparent focus:outline-none placeholder:text-slate-400"
+                className="w-full text-sm font-semibold text-slate-900 dark:text-zinc-100 bg-transparent focus:outline-none placeholder:text-slate-400 dark:placeholder:text-zinc-500"
               />
               <textarea
                 rows={4}
@@ -244,15 +244,15 @@ export const NotesView: React.FC<NotesViewProps> = ({
                 onChange={(e) => setContent(e.target.value)}
                 placeholder="Use '- ' for bullets or '- [ ] ' for interactive checkboxes..."
                 aria-label="Note body"
-                className="w-full text-xs text-slate-700 bg-transparent focus:outline-none resize-y placeholder:text-slate-400 font-sans leading-relaxed"
+                className="w-full text-xs text-slate-700 dark:text-zinc-200 bg-transparent focus:outline-none resize-y placeholder:text-slate-400 dark:placeholder:text-zinc-500 font-sans leading-relaxed"
               />
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 dark:border-zinc-700/80">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => appendTemplateLine('- [ ] ')}
-                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-900/5 rounded"
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/10 rounded"
                   >
                     <CheckSquare className="w-3.5 h-3.5" />
                     Checklist
@@ -260,13 +260,13 @@ export const NotesView: React.FC<NotesViewProps> = ({
                   <button
                     type="button"
                     onClick={() => appendTemplateLine('- ')}
-                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-900/5 rounded"
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/10 rounded"
                   >
                     <List className="w-3.5 h-3.5" />
                     Bullet
                   </button>
 
-                  <span aria-hidden="true" className="text-slate-300">
+                  <span aria-hidden="true" className="text-slate-300 dark:text-zinc-700">
                     |
                   </span>
 
@@ -278,7 +278,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
                         onClick={() => setColor(c)}
                         aria-label={`Color ${NOTE_COLORS[c].label}`}
                         className={`w-4 h-4 rounded-sm ${NOTE_COLORS[c].swatch} ${
-                          color === c ? 'ring-2 ring-slate-900' : ''
+                          color === c ? 'ring-2 ring-slate-900 dark:ring-zinc-100' : ''
                         }`}
                       />
                     ))}
@@ -291,8 +291,8 @@ export const NotesView: React.FC<NotesViewProps> = ({
                     aria-label="Pin note to top"
                     className={`p-1 rounded ${
                       pinned
-                        ? 'text-slate-900 bg-slate-900/10'
-                        : 'text-slate-500 hover:text-slate-800'
+                        ? 'text-slate-900 dark:text-zinc-100 bg-slate-900/10 dark:bg-white/15'
+                        : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200'
                     }`}
                   >
                     <Pin className="w-3.5 h-3.5" />
@@ -303,13 +303,13 @@ export const NotesView: React.FC<NotesViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setComposerOpen(false)}
-                    className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-900/5 rounded-lg"
+                    className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/10 rounded-lg"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                    className="px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 rounded-lg"
                   >
                     Save Note
                   </button>
@@ -322,7 +322,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
         {/* Pinned Masonry Section */}
         {pinnedNotes.length > 0 && (
           <section aria-label="Pinned notes">
-            <h3 className="text-xs font-medium text-slate-500 mb-3">Pinned</h3>
+            <h3 className="text-xs font-medium text-slate-500 dark:text-zinc-400 mb-3">Pinned</h3>
             <div className="columns-1 sm:columns-2 lg:columns-3 gap-4">
               {pinnedNotes.map(renderCard)}
             </div>
@@ -333,7 +333,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
         {otherNotes.length > 0 && (
           <section aria-label="All notes">
             {pinnedNotes.length > 0 && (
-              <h3 className="text-xs font-medium text-slate-500 mb-3">Notes</h3>
+              <h3 className="text-xs font-medium text-slate-500 dark:text-zinc-400 mb-3">Notes</h3>
             )}
             <div className="columns-1 sm:columns-2 lg:columns-3 gap-4">
               {otherNotes.map(renderCard)}
@@ -342,7 +342,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
         )}
 
         {filteredNotes.length === 0 && (
-          <div className="text-center py-12 text-xs text-slate-500">
+          <div className="text-center py-12 text-xs text-slate-500 dark:text-zinc-400">
             No notes match the current filter.
           </div>
         )}
@@ -396,18 +396,18 @@ const EditNoteModal: React.FC<EditNoteModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-note-title"
-      className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-900/40 dark:bg-black/70 flex items-center justify-center p-4"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg shadow-xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200">
-          <h3 id="edit-note-title" className="text-sm font-semibold text-slate-900">
+      <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl w-full max-w-lg shadow-xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-zinc-800">
+          <h3 id="edit-note-title" className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
             Edit Note
           </h3>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close note editor"
-            className="p-1 text-slate-400 hover:text-slate-700"
+            className="p-1 text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200"
           >
             <X className="w-4 h-4" />
           </button>
@@ -420,7 +420,7 @@ const EditNoteModal: React.FC<EditNoteModalProps> = ({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             aria-label="Edit note title"
-            className="w-full px-3 py-2 text-sm font-semibold border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+            className="w-full px-3 py-2 text-sm font-semibold bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-blue-600"
           />
 
           <textarea
@@ -429,7 +429,7 @@ const EditNoteModal: React.FC<EditNoteModalProps> = ({
             value={content}
             onChange={(e) => setContent(e.target.value)}
             aria-label="Edit note content"
-            className="w-full px-3 py-2 text-xs font-mono leading-relaxed border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+            className="w-full px-3 py-2 text-xs font-mono leading-relaxed bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-blue-600"
           />
 
           <div className="flex items-center justify-between">
@@ -441,13 +441,13 @@ const EditNoteModal: React.FC<EditNoteModalProps> = ({
                   onClick={() => setColor(c)}
                   aria-label={`Set color ${NOTE_COLORS[c].label}`}
                   className={`w-5 h-5 rounded-sm ${NOTE_COLORS[c].swatch} ${
-                    color === c ? 'ring-2 ring-slate-900' : ''
+                    color === c ? 'ring-2 ring-slate-900 dark:ring-zinc-100' : ''
                   }`}
                 />
               ))}
             </div>
 
-            <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+            <label className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-zinc-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={pinned}
@@ -457,17 +457,17 @@ const EditNoteModal: React.FC<EditNoteModalProps> = ({
             </label>
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-zinc-800">
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
+              className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-lg"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 rounded-lg"
             >
               Save Changes
             </button>

@@ -45,7 +45,7 @@ function renderInlineTokens(text: string): React.ReactNode {
   return tokens.map((tok, i) => {
     if (tok.kind === 'bold') {
       return (
-        <strong key={i} className="font-semibold text-slate-900">
+        <strong key={i} className="font-semibold text-slate-900 dark:text-zinc-100">
           {tok.value}
         </strong>
       );
@@ -54,7 +54,7 @@ function renderInlineTokens(text: string): React.ReactNode {
       return (
         <code
           key={i}
-          className="font-mono text-[11px] bg-slate-900/5 px-1 py-0.5 rounded text-slate-800"
+          className="font-mono text-[11px] bg-slate-900/5 dark:bg-zinc-800 px-1 py-0.5 rounded text-slate-800 dark:text-zinc-200"
         >
           {tok.value}
         </code>
@@ -87,7 +87,7 @@ export const SafeMarkdown: React.FC<SafeMarkdownProps> = ({
   const lines = content.split('\n');
 
   return (
-    <div className="space-y-1.5 text-xs text-slate-700 leading-relaxed break-words">
+    <div className="space-y-1.5 text-xs text-slate-700 dark:text-zinc-300 leading-relaxed break-words">
       {lines.map((line, idx) => {
         const trimmed = line.trim();
         if (!trimmed) {
@@ -112,13 +112,13 @@ export const SafeMarkdown: React.FC<SafeMarkdownProps> = ({
                 }}
                 className={`mt-0.5 w-3.5 h-3.5 rounded-xs border flex items-center justify-center shrink-0 transition-colors ${
                   checked
-                    ? 'bg-slate-800 border-slate-800 text-white'
-                    : 'bg-white border-slate-400 hover:border-slate-700'
+                    ? 'bg-slate-800 dark:bg-zinc-200 border-slate-800 dark:border-zinc-200 text-white dark:text-zinc-900'
+                    : 'bg-white dark:bg-zinc-900 border-slate-400 dark:border-zinc-600 hover:border-slate-700 dark:hover:border-zinc-400'
                 }`}
               >
                 {checked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
               </button>
-              <span className={checked ? 'line-through text-slate-400' : 'text-slate-800'}>
+              <span className={checked ? 'line-through text-slate-400 dark:text-zinc-500' : 'text-slate-800 dark:text-zinc-200'}>
                 {renderInlineTokens(text)}
               </span>
             </div>
@@ -132,7 +132,7 @@ export const SafeMarkdown: React.FC<SafeMarkdownProps> = ({
             <div key={idx} className="flex items-start gap-2">
               <span
                 aria-hidden="true"
-                className="mt-1.5 w-1 h-1 rounded-full bg-slate-500 shrink-0"
+                className="mt-1.5 w-1 h-1 rounded-full bg-slate-500 dark:bg-zinc-400 shrink-0"
               />
               <span>{renderInlineTokens(bulletMatch[1])}</span>
             </div>
