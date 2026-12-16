@@ -1262,7 +1262,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 )}
                 {dayTasks.length === 0 && backlogTasks.length === 0 ? (
                   <p className="text-xs text-slate-500 dark:text-zinc-400 px-1 py-4">
-                    No tasks yet. Click Add above or add goals & routine tasks in Goals & Tasks.
+                    No tasks yet. Click Add above or create routine tasks in the Tasks tab.
                   </p>
                 ) : (
                   backlogTasks.map((task) => {

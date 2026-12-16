@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calendar, FolderTree, Search, StickyNote, X } from 'lucide-react';
+import { Calendar, CheckSquare, FolderTree, Search, StickyNote, X } from 'lucide-react';
 import { formatMinutesToTime } from '../core/security';
 import type { WorkspaceState, WorkspaceTab } from '../core/types';
 
@@ -62,7 +62,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           subtitle: `Task · ${scopeLabel}${
             t.estimatedMinutes != null && t.estimatedMinutes > 0 ? ` · ${t.estimatedMinutes}m` : ''
           }`,
-          targetTab: 'goals',
+          targetTab: t.goalId ? 'goals' : 'tasks',
         });
       }
     }
@@ -123,6 +123,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const iconFor = (kind: SearchResultItem['kind']) => {
     if (kind === 'block') return <Calendar className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />;
     if (kind === 'note') return <StickyNote className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />;
+    if (kind === 'task') return <CheckSquare className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />;
     return <FolderTree className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />;
   };
 

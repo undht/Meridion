@@ -230,6 +230,7 @@ export interface ActiveFocusSession {
 export type WorkspaceTab =
   | 'calendar'
   | 'goals'
+  | 'tasks'
   | 'notes'
   | 'routines'
   | 'backup';

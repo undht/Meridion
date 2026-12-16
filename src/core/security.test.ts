@@ -299,3 +299,62 @@ test('Standalone and daily-varying routine tasks validate, flatten, and track pe
   }
 });
 
+test('Goals-only flatten excludes standalone tasks and keeps nested items collapsed until expanded', () => {
+  const payload = parseAndValidateAiCommands(
+    JSON.stringify({
+      summary: 'Nested goal plus standalone task',
+      goals: [
+        {
+          title: 'Launch Product',
+          targetDate: '2026-12-30',
+          tasks: [
+            {
+              title: 'Phase 1',
+              subtasks: [{ title: 'Sub-step A' }],
+            },
+          ],
+        },
+      ],
+      tasks: [{ title: 'Standalone Errand' }],
+    })
+  );
+
+  const base = createSeedWorkspaceState(new Date('2026-12-15T09:00:00Z'));
+  const diff = buildAiCommandDiff(base, payload);
+  const allIds = new Set([
+    ...diff.goalsToAdd.map((g) => g.id),
+    ...diff.tasksToAdd.map((t) => t.id),
+  ]);
+
+  // All collapsed: only top-level Goal row shown; standalone task excluded
+  const collapsedRows = flattenGoalTree(
+    diff.goalsToAdd,
+    diff.tasksToAdd,
+    allIds,
+    '',
+    '2026-12-15',
+    { includeStandalone: false }
+  );
+  assert.equal(collapsedRows.length, 1);
+  assert.equal(collapsedRows[0].kind, 'goal');
+
+  // Expand only the Goal: Phase 1 appears, while Sub-step A remains collapsed
+  const goalOnlyExpanded = new Set(allIds);
+  goalOnlyExpanded.delete(diff.goalsToAdd[0].id);
+  const goalExpandedRows = flattenGoalTree(
+    diff.goalsToAdd,
+    diff.tasksToAdd,
+    goalOnlyExpanded,
+    '',
+    '2026-12-15',
+    { includeStandalone: false }
+  );
+  assert.equal(goalExpandedRows.length, 2);
+  assert.equal(goalExpandedRows[1].kind, 'task');
+  if (goalExpandedRows[1].kind === 'task') {
+    assert.equal(goalExpandedRows[1].task.title, 'Phase 1');
+    assert.equal(goalExpandedRows[1].isCollapsed, true);
+  }
+});
+
+

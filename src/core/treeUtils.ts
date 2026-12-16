@@ -250,8 +250,10 @@ export function flattenGoalTree(
   tasks: TaskItem[],
   collapsedIds: ReadonlySet<string>,
   searchQuery = '',
-  referenceDateKey?: string
+  referenceDateKey?: string,
+  options?: { includeStandalone?: boolean }
 ): FlatTreeRow[] {
+  const includeStandalone = options?.includeStandalone ?? true;
   const { byGoalRoot, standaloneRoots, byParentId } = indexTasksByParent(tasks);
   const { goalRollups, taskRollups } = computeAllProgressRollups(
     goals,
@@ -285,8 +287,10 @@ export function flattenGoalTree(
   };
 
   if (q) {
-    for (const r of standaloneRoots) {
-      checkTask(r);
+    if (includeStandalone) {
+      for (const r of standaloneRoots) {
+        checkTask(r);
+      }
     }
 
     for (const g of goals) {
@@ -341,9 +345,11 @@ export function flattenGoalTree(
     }
   };
 
-  const visibleStandaloneRoots = q
-    ? standaloneRoots.filter((r) => visibleTaskIds.has(r.id))
-    : standaloneRoots;
+  const visibleStandaloneRoots = includeStandalone
+    ? q
+      ? standaloneRoots.filter((r) => visibleTaskIds.has(r.id))
+      : standaloneRoots
+    : [];
 
   if (visibleStandaloneRoots.length > 0) {
     rows.push({

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
+  CheckSquare,
   Clock,
   FileCode2,
   FolderTree,
@@ -26,6 +27,7 @@ import { NotesView } from './components/NotesView';
 import { PersonalizationPanel } from './components/PersonalizationPanel';
 import { QuitTaxModal } from './components/QuitTaxModal';
 import { RoutinesView } from './components/RoutinesView';
+import { TasksView } from './components/TasksView';
 import {
   calculateDayBudget,
   calculateWeekBudget,
@@ -656,8 +658,13 @@ export default function App() {
     },
     {
       id: 'goals',
-      label: 'Goals & Tasks',
+      label: 'Goals',
       icon: <FolderTree className="w-4 h-4" />,
+    },
+    {
+      id: 'tasks',
+      label: 'Tasks',
+      icon: <CheckSquare className="w-4 h-4" />,
     },
     {
       id: 'notes',
@@ -1015,10 +1022,23 @@ export default function App() {
               goals={state.goals}
               tasks={state.tasks}
               selectedDate={selectedDate}
-              onSelectDate={setSelectedDate}
               onAddGoal={handleAddGoal}
               onUpdateGoal={handleUpdateGoal}
               onDeleteGoal={handleDeleteGoal}
+              onAddTask={handleAddTask}
+              onUpdateTask={handleUpdateTask}
+              onToggleTask={handleToggleTask}
+              onDeleteTaskCascade={handleDeleteTaskCascade}
+              onQuickScheduleTask={handleQuickScheduleTask}
+            />
+          )}
+
+          {activeTab === 'tasks' && (
+            <TasksView
+              goals={state.goals}
+              tasks={state.tasks}
+              selectedDate={selectedDate}
+              onSelectDate={setSelectedDate}
               onAddTask={handleAddTask}
               onUpdateTask={handleUpdateTask}
               onToggleTask={handleToggleTask}
