@@ -245,3 +245,57 @@ test('Goals and sub-tasks allow opt-in estimatedMinutes and roll up untimed/mixe
   assert.equal(budgetedGoalRollup.totalMinutes, 300);
   assert.equal(budgetedGoalRollup.percent, 50);
 });
+
+test('Standalone and daily-varying routine tasks validate, flatten, and track per-date completion', () => {
+  const payload = parseAndValidateAiCommands(
+    JSON.stringify({
+      summary: 'Add standalone and routine tasks',
+      tasks: [
+        {
+          title: 'Send tax receipt',
+          dueDate: '2026-12-14',
+        },
+        {
+          title: 'Workout Routine',
+          taskKind: 'routine',
+          recurrenceDays: [1, 3, 5],
+          estimatedMinutes: 45,
+          dayVariants: {
+            '1': { title: 'Upper Body Strength', estimatedMinutes: 60 },
+            '3': { title: 'Zone 2 Run', estimatedMinutes: 35 },
+          },
+        },
+      ],
+    })
+  );
+
+  const base = createSeedWorkspaceState(new Date('2026-12-15T09:00:00Z'));
+  const diff = buildAiCommandDiff(base, payload);
+  assert.equal(diff.tasksToAdd.length, 2);
+  assert.equal(diff.tasksToAdd[0].goalId, null);
+  assert.equal(diff.tasksToAdd[0].taskKind, 'once');
+  assert.equal(diff.tasksToAdd[1].goalId, null);
+  assert.equal(diff.tasksToAdd[1].taskKind, 'routine');
+
+  // Mark Monday (2026-12-14) done on the routine task, leaving Wednesday (2026-12-16) open
+  const tasks = diff.tasksToAdd.map((t) =>
+    t.taskKind === 'routine' ? { ...t, completedDates: ['2026-12-14'] } : t
+  );
+
+  const monRows = flattenGoalTree([], tasks, new Set(), 'Upper', '2026-12-14');
+  assert.equal(monRows[0]?.kind, 'section');
+  assert.equal(monRows[1]?.kind, 'task');
+  if (monRows[1]?.kind === 'task') {
+    assert.equal(monRows[1].goal, null);
+    assert.equal(monRows[1].progress.completedCount, 1);
+    assert.equal(monRows[1].progress.totalMinutes, 60);
+  }
+
+  const wedRows = flattenGoalTree([], tasks, new Set(), 'Zone 2', '2026-12-16');
+  assert.equal(wedRows.length, 2);
+  if (wedRows[1]?.kind === 'task') {
+    assert.equal(wedRows[1].progress.completedCount, 0);
+    assert.equal(wedRows[1].progress.totalMinutes, 35);
+  }
+});
+

@@ -22,12 +22,20 @@ export interface SleepConfig {
   sleepMinute: number; // minutes from midnight, e.g., 1380 (23:00)
 }
 
+export type DayOfWeekKey = '0' | '1' | '2' | '3' | '4' | '5' | '6';
+
+export interface RoutineDayTime {
+  startMinute: number; // 0..1439
+  endMinute: number; // 1..1440
+}
+
 export interface RoutineBlock {
   id: string;
   label: string;
   daysOfWeek: number[]; // 0 = Sun, 1 = Mon, ... 6 = Sat
   startMinute: number; // 0..1439
   endMinute: number; // 1..1440 (can be > startMinute; if < startMinute wraps midnight)
+  dayTimes?: Partial<Record<DayOfWeekKey, RoutineDayTime>> | null;
   enabled: boolean;
 }
 
@@ -50,13 +58,23 @@ export interface Goal {
   createdAt: string;
 }
 
+export interface TaskDayVariant {
+  title?: string;
+  estimatedMinutes?: number | null;
+}
+
 export interface TaskItem {
   id: string;
-  goalId: string;
-  parentId: string | null; // null = direct child of Goal; otherwise nested subtask at arbitrary depth
+  goalId: string | null; // null = standalone or daily routine task not tied to a Goal
+  parentId: string | null; // null = root task; otherwise nested subtask at arbitrary depth
   title: string;
   estimatedMinutes?: number | null;
   completed: boolean;
+  taskKind?: 'once' | 'routine';
+  dueDate?: string | null; // optional YYYY-MM-DD for one-off tasks
+  recurrenceDays?: number[] | null; // 0=Sun..6=Sat for routine tasks
+  completedDates?: string[]; // YYYY-MM-DD dates marked done for routine tasks
+  dayVariants?: Partial<Record<DayOfWeekKey, TaskDayVariant>> | null;
   order: number;
   createdAt: string;
 }
@@ -166,6 +184,10 @@ export interface AiCommandPayload {
     goalId?: string;
     title: string;
     estimatedMinutes?: number | null;
+    taskKind?: 'once' | 'routine';
+    dueDate?: string | null;
+    recurrenceDays?: number[] | null;
+    dayVariants?: Partial<Record<DayOfWeekKey, TaskDayVariant>> | null;
     subtasks?: AiNestedTaskInput[];
   }>;
   blocks?: Array<{

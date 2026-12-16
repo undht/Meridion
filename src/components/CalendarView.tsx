@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -9,6 +10,7 @@ import {
   PanelRightOpen,
   Play,
   Plus,
+  Repeat,
   Trash2,
   X,
 } from 'lucide-react';
@@ -19,6 +21,7 @@ import {
   formatDateKey,
   formatDurationCompact,
   getSleepIntervals,
+  getTaskDisplayForDate,
   getWeekDateKeys,
   getWeekStartKey,
   parseDateKey,
@@ -51,6 +54,8 @@ interface CalendarViewProps {
   onUpdateBlock: (block: CalendarBlock) => void;
   onDeleteBlock: (blockId: string) => void;
   onStartFocus: (block: CalendarBlock, withReset: boolean) => void;
+  onAddTask: (task: TaskItem) => void;
+  onToggleTask: (taskId: string, dateKey?: string) => void;
 }
 
 const HOUR_HEIGHT = 56; // px per hour
@@ -114,6 +119,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onUpdateBlock,
   onDeleteBlock,
   onStartFocus,
+  onAddTask,
+  onToggleTask,
 }) => {
   const [viewMode, setViewMode] = useState<'week' | 'day'>(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'day' : 'week'
@@ -127,6 +134,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [editingBlock, setEditingBlock] = useState<CalendarBlock | null>(null);
   const [isNewBlockModal, setIsNewBlockModal] = useState(false);
   const [dropHoverDate, setDropHoverDate] = useState<string | null>(null);
+  const [quickTaskOpen, setQuickTaskOpen] = useState(false);
+  const [quickTaskTitle, setQuickTaskTitle] = useState('');
+  const [quickTaskKind, setQuickTaskKind] = useState<'once' | 'routine'>('once');
   const [nowMinute, setNowMinute] = useState(() => {
     const now = new Date();
     return now.getHours() * 60 + now.getMinutes();
@@ -178,12 +188,63 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
   const goalMap = useMemo(() => new Map(goals.map((g) => [g.id, g])), [goals]);
 
-  const unscheduledTasks = useMemo(() => {
-    const scheduledTaskIds = new Set(blocks.map((b) => b.taskId).filter(Boolean));
-    return tasks
-      .filter((t) => !t.completed && !scheduledTaskIds.has(t.id))
-      .slice(0, 24);
-  }, [tasks, blocks]);
+  const { dayTasks, backlogTasks } = useMemo(() => {
+    const scheduledTaskIds = new Set(
+      blocks
+        .filter((b) => b.taskId && b.date === selectedDate)
+        .map((b) => b.taskId!)
+    );
+    const anyScheduledTaskIds = new Set(
+      blocks.map((b) => b.taskId).filter((id): id is string => Boolean(id))
+    );
+
+    const forDay: Array<{
+      task: TaskItem;
+      display: ReturnType<typeof getTaskDisplayForDate>;
+    }> = [];
+    const backlog: TaskItem[] = [];
+
+    for (const t of tasks) {
+      if (t.taskKind === 'routine') {
+        const display = getTaskDisplayForDate(t, selectedDate);
+        if (display.activeOnDate) {
+          forDay.push({ task: t, display });
+        }
+      } else if (t.dueDate === selectedDate) {
+        const display = getTaskDisplayForDate(t, selectedDate);
+        forDay.push({ task: t, display });
+      } else if (!t.completed && !t.dueDate && !anyScheduledTaskIds.has(t.id) && !scheduledTaskIds.has(t.id)) {
+        backlog.push(t);
+      }
+    }
+
+    return {
+      dayTasks: forDay.slice(0, 24),
+      backlogTasks: backlog.slice(0, 20),
+    };
+  }, [tasks, blocks, selectedDate]);
+
+  const handleQuickAddTask = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = quickTaskTitle.trim();
+    if (!trimmed) return;
+    onAddTask({
+      id: generateId('tsk'),
+      goalId: null,
+      parentId: null,
+      title: trimmed,
+      estimatedMinutes: null,
+      completed: false,
+      taskKind: quickTaskKind,
+      dueDate: quickTaskKind === 'once' ? selectedDate : null,
+      recurrenceDays: quickTaskKind === 'routine' ? [0, 1, 2, 3, 4, 5, 6] : null,
+      completedDates: quickTaskKind === 'routine' ? [] : undefined,
+      order: tasks.filter((t) => t.parentId === null).length,
+      createdAt: new Date().toISOString(),
+    });
+    setQuickTaskTitle('');
+    setQuickTaskOpen(false);
+  };
 
   const handleNavigate = (direction: -1 | 1) => {
     const step = viewMode === 'week' ? 7 : 1;
@@ -351,7 +412,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     try {
       const payload = JSON.parse(raw) as {
         taskId: string;
-        goalId: string;
+        goalId: string | null;
         title: string;
         estimatedMinutes?: number | null;
         color: AccentColor;
@@ -373,7 +434,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         date: dateKey,
         startMinute: start,
         endMinute: end,
-        goalId: payload.goalId,
+        goalId: payload.goalId ?? null,
         taskId: payload.taskId,
         color: payload.color || 'blue',
         plannedDate: dateKey,
@@ -1037,75 +1098,223 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </div>
         </div>
 
-        {/* Unscheduled Tasks Side Rail (Drag directly onto calendar) */}
+        {/* Tasks Side Rail (Daily/Routine checklist + Drag directly onto calendar) */}
         {showTaskDrawer && (
           <aside
-            aria-label="Drag tasks onto calendar"
-            className="hidden lg:flex flex-col w-64 shrink-0 border-l border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-[#18181b]"
+            aria-label="Tasks for selected day and drag onto calendar"
+            className="hidden lg:flex flex-col w-68 shrink-0 border-l border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-[#18181b]"
           >
-            <div className="px-4 py-3 border-b border-slate-200 dark:border-zinc-800">
-              <h3 className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
-                Ready to Schedule
-              </h3>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                Drag any task onto the grid to allocate Clean Time.
-              </p>
-            </div>
-            <div className="flex-1 overflow-y-auto p-3 space-y-2">
-              {unscheduledTasks.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-zinc-400 px-1 py-4">
-                  All active tasks are scheduled or completed.
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                  Tasks
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                  Check off or drag onto grid
                 </p>
-              ) : (
-                unscheduledTasks.map((task) => {
-                  const goal = goalMap.get(task.goalId);
-                  const color = goal?.color ?? 'blue';
-                  const swatch = ACCENT_COLORS[color].swatch;
-                  return (
-                    <div
-                      key={task.id}
-                      draggable
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData(
-                          'application/x-meridian-task',
-                          JSON.stringify({
-                            taskId: task.id,
-                            goalId: task.goalId,
-                            title: task.title,
-                            estimatedMinutes: task.estimatedMinutes,
-                            color,
-                          })
-                        );
-                        e.dataTransfer.effectAllowed = 'copy';
-                      }}
-                      className="group bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-lg px-2.5 py-2 hover:border-slate-300 dark:hover:border-zinc-700 cursor-grab active:cursor-grabbing transition-colors"
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickTaskOpen((v) => !v)}
+                aria-label="Add quick task"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-md"
+              >
+                <Plus className="w-3 h-3" />
+                Add
+              </button>
+            </div>
+
+            {quickTaskOpen && (
+              <form
+                onSubmit={handleQuickAddTask}
+                className="p-3 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  maxLength={200}
+                  value={quickTaskTitle}
+                  onChange={(e) => setQuickTaskTitle(e.target.value)}
+                  placeholder="Task title..."
+                  aria-label="Quick task title"
+                  className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded-md focus:outline-none focus:border-blue-600"
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setQuickTaskKind('once')}
+                      className={`px-2 py-0.5 rounded border ${
+                        quickTaskKind === 'once'
+                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
+                          : 'border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400'
+                      }`}
                     >
-                      <div className="flex items-start gap-2">
-                        <GripVertical className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0 mt-0.5" />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-medium text-slate-800 dark:text-zinc-200 leading-snug">
-                            {task.title}
-                          </div>
-                          <div className="flex items-center gap-1.5 mt-1 text-[11px] text-slate-500 dark:text-zinc-400">
-                            <span className={`w-1.5 h-1.5 rounded-xs ${swatch}`} />
-                            <span className="truncate">
-                              {goal?.title ?? 'Goal'}
-                            </span>
-                            {task.estimatedMinutes != null && task.estimatedMinutes > 0 && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono tabular-nums shrink-0">
-                                  {task.estimatedMinutes}m
-                                </span>
-                              </>
-                            )}
+                      {selectedDate}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuickTaskKind('routine')}
+                      className={`px-2 py-0.5 rounded border ${
+                        quickTaskKind === 'routine'
+                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
+                          : 'border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400'
+                      }`}
+                    >
+                      Daily
+                    </button>
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-2.5 py-1 text-[11px] font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 rounded-md"
+                  >
+                    Save
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-4">
+              {dayTasks.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 px-0.5">
+                    For {selectedDate}
+                  </div>
+                  {dayTasks.map(({ task, display }) => {
+                    const goal = task.goalId ? goalMap.get(task.goalId) : undefined;
+                    const color = goal?.color ?? 'blue';
+                    const swatch = ACCENT_COLORS[color].swatch;
+                    return (
+                      <div
+                        key={task.id}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(
+                            'application/x-meridian-task',
+                            JSON.stringify({
+                              taskId: task.id,
+                              goalId: task.goalId,
+                              title: display.title,
+                              estimatedMinutes: display.estimatedMinutes ?? 60,
+                              color,
+                            })
+                          );
+                          e.dataTransfer.effectAllowed = 'copy';
+                        }}
+                        className="group bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-lg px-2.5 py-2 hover:border-slate-300 dark:hover:border-zinc-700 cursor-grab active:cursor-grabbing transition-colors"
+                      >
+                        <div className="flex items-start gap-2">
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={display.completed}
+                            aria-label={`Mark "${display.title}" complete`}
+                            onClick={() => onToggleTask(task.id, selectedDate)}
+                            className={`mt-0.5 w-3.5 h-3.5 rounded-sm border flex items-center justify-center shrink-0 transition-colors ${
+                              display.completed
+                                ? `${swatch} border-transparent text-white`
+                                : 'border-slate-300 dark:border-zinc-600 bg-white dark:bg-zinc-950'
+                            }`}
+                          >
+                            {display.completed && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </button>
+                          <div className="min-w-0 flex-1">
+                            <div
+                              className={`text-xs font-medium leading-snug ${
+                                display.completed
+                                  ? 'line-through text-slate-400 dark:text-zinc-500'
+                                  : 'text-slate-800 dark:text-zinc-200'
+                              }`}
+                            >
+                              {display.title}
+                            </div>
+                            <div className="flex items-center gap-1.5 mt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                              {display.isRoutine ? (
+                                <Repeat className="w-3 h-3 shrink-0" />
+                              ) : (
+                                <span className={`w-1.5 h-1.5 rounded-xs ${swatch}`} />
+                              )}
+                              <span className="truncate">
+                                {goal?.title ?? (display.isRoutine ? 'Routine' : 'Task')}
+                              </span>
+                              {display.estimatedMinutes != null && display.estimatedMinutes > 0 && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono tabular-nums shrink-0">
+                                    {display.estimatedMinutes}m
+                                  </span>
+                                </>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })
+                    );
+                  })}
+                </div>
               )}
+
+              <div className="space-y-1.5">
+                {dayTasks.length > 0 && backlogTasks.length > 0 && (
+                  <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 px-0.5">
+                    Ready to Schedule
+                  </div>
+                )}
+                {dayTasks.length === 0 && backlogTasks.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 px-1 py-4">
+                    No tasks yet. Click Add above or add goals & routine tasks in Goals & Tasks.
+                  </p>
+                ) : (
+                  backlogTasks.map((task) => {
+                    const goal = task.goalId ? goalMap.get(task.goalId) : undefined;
+                    const color = goal?.color ?? 'blue';
+                    const swatch = ACCENT_COLORS[color].swatch;
+                    return (
+                      <div
+                        key={task.id}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(
+                            'application/x-meridian-task',
+                            JSON.stringify({
+                              taskId: task.id,
+                              goalId: task.goalId,
+                              title: task.title,
+                              estimatedMinutes: task.estimatedMinutes ?? 60,
+                              color,
+                            })
+                          );
+                          e.dataTransfer.effectAllowed = 'copy';
+                        }}
+                        className="group bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-lg px-2.5 py-2 hover:border-slate-300 dark:hover:border-zinc-700 cursor-grab active:cursor-grabbing transition-colors"
+                      >
+                        <div className="flex items-start gap-2">
+                          <GripVertical className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0 mt-0.5" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-medium text-slate-800 dark:text-zinc-200 leading-snug">
+                              {task.title}
+                            </div>
+                            <div className="flex items-center gap-1.5 mt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                              <span className={`w-1.5 h-1.5 rounded-xs ${swatch}`} />
+                              <span className="truncate">
+                                {goal?.title ?? 'Standalone'}
+                              </span>
+                              {task.estimatedMinutes != null && task.estimatedMinutes > 0 && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono tabular-nums shrink-0">
+                                    {task.estimatedMinutes}m
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
           </aside>
         )}

@@ -111,9 +111,10 @@ export function buildAiCommandDiff(
 
   const pushNestedTasks = (
     items: AiNestedTaskInput[] | undefined,
-    goalId: string,
+    goalId: string | null,
     parentId: string | null,
-    startOrder = 0
+    startOrder = 0,
+    extra?: Pick<TaskItem, 'taskKind' | 'dueDate' | 'recurrenceDays' | 'dayVariants'>
   ) => {
     if (!items) return;
     items.forEach((item, idx) => {
@@ -125,6 +126,7 @@ export function buildAiCommandDiff(
         title: item.title.trim(),
         estimatedMinutes: item.estimatedMinutes ?? null,
         completed: item.completed ?? false,
+        ...(extra ?? {}),
         order: startOrder + idx,
         createdAt: nowIso,
       });
@@ -162,17 +164,14 @@ export function buildAiCommandDiff(
       if (!resolvedGoal && t.goalTitle) {
         resolvedGoal = goalByTitle.get(t.goalTitle.trim().toLowerCase());
       }
-      if (!resolvedGoal) {
-        resolvedGoal = goalsToAdd[0] ?? current.goals[0];
-      }
-      if (!resolvedGoal) continue;
+      const targetGoalId = resolvedGoal ? resolvedGoal.id : null;
 
       const existingRootCount =
         current.tasks.filter(
-          (x) => x.goalId === resolvedGoal!.id && x.parentId === null
+          (x) => x.goalId === targetGoalId && x.parentId === null
         ).length +
         tasksToAdd.filter(
-          (x) => x.goalId === resolvedGoal!.id && x.parentId === null
+          (x) => x.goalId === targetGoalId && x.parentId === null
         ).length;
 
       pushNestedTasks(
@@ -183,9 +182,15 @@ export function buildAiCommandDiff(
             subtasks: t.subtasks,
           },
         ],
-        resolvedGoal.id,
+        targetGoalId,
         null,
-        existingRootCount
+        existingRootCount,
+        {
+          taskKind: t.taskKind ?? 'once',
+          dueDate: t.dueDate ?? null,
+          recurrenceDays: t.recurrenceDays ?? null,
+          dayVariants: t.dayVariants ?? null,
+        }
       );
     }
   }

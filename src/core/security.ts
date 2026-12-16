@@ -95,6 +95,26 @@ export const SleepConfigSchema = z
   })
   .strict();
 
+const RoutineDayTimeSchema = z
+  .object({
+    startMinute: z.number().int().min(0).max(1439),
+    endMinute: z.number().int().min(1).max(1440),
+  })
+  .strict();
+
+const DayOfWeekKeyRecord = <T extends z.ZodTypeAny>(valSchema: T) =>
+  z
+    .object({
+      '0': valSchema.optional(),
+      '1': valSchema.optional(),
+      '2': valSchema.optional(),
+      '3': valSchema.optional(),
+      '4': valSchema.optional(),
+      '5': valSchema.optional(),
+      '6': valSchema.optional(),
+    })
+    .strict();
+
 export const RoutineBlockSchema = z
   .object({
     id: z.string().regex(ID_REGEX),
@@ -102,6 +122,7 @@ export const RoutineBlockSchema = z
     daysOfWeek: z.array(z.number().int().min(0).max(6)).min(1).max(7),
     startMinute: z.number().int().min(0).max(1439),
     endMinute: z.number().int().min(1).max(1440),
+    dayTimes: DayOfWeekKeyRecord(RoutineDayTimeSchema).nullable().optional(),
     enabled: z.boolean(),
   })
   .strict();
@@ -132,14 +153,26 @@ export const GoalSchema = z
   })
   .strict();
 
+const TaskDayVariantSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    estimatedMinutes: z.number().int().min(5).max(1440).nullable().optional(),
+  })
+  .strict();
+
 export const TaskItemSchema = z
   .object({
     id: z.string().regex(ID_REGEX),
-    goalId: z.string().regex(ID_REGEX),
+    goalId: z.string().regex(ID_REGEX).nullable(),
     parentId: z.string().regex(ID_REGEX).nullable(),
     title: z.string().trim().min(1).max(200),
     estimatedMinutes: z.number().int().min(5).max(1440).nullable().optional(),
     completed: z.boolean(),
+    taskKind: z.enum(['once', 'routine']).optional(),
+    dueDate: DateKeySchema.nullable().optional(),
+    recurrenceDays: z.array(z.number().int().min(0).max(6)).min(1).max(7).nullable().optional(),
+    completedDates: z.array(DateKeySchema).max(400).optional(),
+    dayVariants: DayOfWeekKeyRecord(TaskDayVariantSchema).nullable().optional(),
     order: z.number().int().min(0).max(100000),
     createdAt: z.string().max(64),
   })
@@ -290,6 +323,10 @@ export const AiCommandPayloadSchema: z.ZodType<AiCommandPayload> = z
             goalId: z.string().regex(ID_REGEX).optional(),
             title: z.string().trim().min(1).max(200),
             estimatedMinutes: z.number().int().min(5).max(1440).nullable().optional(),
+            taskKind: z.enum(['once', 'routine']).optional(),
+            dueDate: DateKeySchema.nullable().optional(),
+            recurrenceDays: z.array(z.number().int().min(0).max(6)).min(1).max(7).nullable().optional(),
+            dayVariants: DayOfWeekKeyRecord(TaskDayVariantSchema).nullable().optional(),
             subtasks: z.array(AiNestedTaskSchema).max(40).optional(),
           })
           .strict()

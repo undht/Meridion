@@ -1,3 +1,4 @@
+import { getTaskDisplayForDate } from './cleanTime';
 import type { Goal, TaskItem } from './types';
 
 export interface ProgressRollup {
@@ -9,6 +10,12 @@ export interface ProgressRollup {
 }
 
 export type FlatTreeRow =
+  | {
+      kind: 'section';
+      rowKey: string;
+      title: string;
+      count: number;
+    }
   | {
       kind: 'goal';
       rowKey: string;
@@ -22,7 +29,7 @@ export type FlatTreeRow =
       kind: 'task';
       rowKey: string;
       depth: number;
-      goal: Goal;
+      goal: Goal | null;
       task: TaskItem;
       progress: ProgressRollup;
       hasChildren: boolean;
@@ -34,19 +41,25 @@ export type FlatTreeRow =
  */
 export function indexTasksByParent(tasks: TaskItem[]): {
   byGoalRoot: Map<string, TaskItem[]>;
+  standaloneRoots: TaskItem[];
   byParentId: Map<string, TaskItem[]>;
   byId: Map<string, TaskItem>;
 } {
   const byGoalRoot = new Map<string, TaskItem[]>();
+  const standaloneRoots: TaskItem[] = [];
   const byParentId = new Map<string, TaskItem[]>();
   const byId = new Map<string, TaskItem>();
 
   for (const t of tasks) {
     byId.set(t.id, t);
     if (t.parentId === null) {
-      const list = byGoalRoot.get(t.goalId) ?? [];
-      list.push(t);
-      byGoalRoot.set(t.goalId, list);
+      if (t.goalId === null) {
+        standaloneRoots.push(t);
+      } else {
+        const list = byGoalRoot.get(t.goalId) ?? [];
+        list.push(t);
+        byGoalRoot.set(t.goalId, list);
+      }
     } else {
       const list = byParentId.get(t.parentId) ?? [];
       list.push(t);
@@ -54,6 +67,7 @@ export function indexTasksByParent(tasks: TaskItem[]): {
     }
   }
 
+  standaloneRoots.sort((a, b) => a.order - b.order);
   for (const list of byGoalRoot.values()) {
     list.sort((a, b) => a.order - b.order);
   }
@@ -61,7 +75,7 @@ export function indexTasksByParent(tasks: TaskItem[]): {
     list.sort((a, b) => a.order - b.order);
   }
 
-  return { byGoalRoot, byParentId, byId };
+  return { byGoalRoot, standaloneRoots, byParentId, byId };
 }
 
 /**
@@ -71,7 +85,8 @@ export function indexTasksByParent(tasks: TaskItem[]): {
  */
 export function computeAllProgressRollups(
   goals: Goal[],
-  tasks: TaskItem[]
+  tasks: TaskItem[],
+  referenceDateKey?: string
 ): {
   goalRollups: Map<string, ProgressRollup>;
   taskRollups: Map<string, ProgressRollup>;
@@ -98,9 +113,16 @@ export function computeAllProgressRollups(
 
     visiting.add(taskId);
     const children = byParentId.get(taskId) ?? [];
+    const resolved = referenceDateKey
+      ? getTaskDisplayForDate(task, referenceDateKey)
+      : {
+          title: task.title,
+          estimatedMinutes: task.estimatedMinutes ?? null,
+          completed: task.completed,
+        };
     const selfMinutes =
-      typeof task.estimatedMinutes === 'number' && task.estimatedMinutes > 0
-        ? task.estimatedMinutes
+      typeof resolved.estimatedMinutes === 'number' && resolved.estimatedMinutes > 0
+        ? resolved.estimatedMinutes
         : 0;
     let rollup: ProgressRollup;
     let isAllTimed = false;
@@ -108,11 +130,11 @@ export function computeAllProgressRollups(
     if (children.length === 0) {
       isAllTimed = selfMinutes > 0;
       rollup = {
-        completedCount: task.completed ? 1 : 0,
+        completedCount: resolved.completed ? 1 : 0,
         totalCount: 1,
-        completedMinutes: task.completed ? selfMinutes : 0,
+        completedMinutes: resolved.completed ? selfMinutes : 0,
         totalMinutes: selfMinutes,
-        percent: task.completed ? 100 : 0,
+        percent: resolved.completed ? 100 : 0,
       };
     } else {
       let completedCount = 0;
@@ -227,30 +249,45 @@ export function flattenGoalTree(
   goals: Goal[],
   tasks: TaskItem[],
   collapsedIds: ReadonlySet<string>,
-  searchQuery = ''
+  searchQuery = '',
+  referenceDateKey?: string
 ): FlatTreeRow[] {
-  const { byGoalRoot, byParentId } = indexTasksByParent(tasks);
-  const { goalRollups, taskRollups } = computeAllProgressRollups(goals, tasks);
+  const { byGoalRoot, standaloneRoots, byParentId } = indexTasksByParent(tasks);
+  const { goalRollups, taskRollups } = computeAllProgressRollups(
+    goals,
+    tasks,
+    referenceDateKey
+  );
   const q = searchQuery.trim().toLowerCase();
 
   // If searching, determine which task/goal IDs match or have matching descendants
   const visibleTaskIds = new Set<string>();
   const visibleGoalIds = new Set<string>();
 
+  const checkTask = (task: TaskItem): boolean => {
+    const children = byParentId.get(task.id) ?? [];
+    let anyChild = false;
+    for (const c of children) {
+      if (checkTask(c)) anyChild = true;
+    }
+    const variantMatches =
+      task.dayVariants != null &&
+      Object.values(task.dayVariants).some(
+        (v) => v?.title && v.title.toLowerCase().includes(q)
+      );
+    const selfMatches =
+      task.title.toLowerCase().includes(q) || variantMatches;
+    if (selfMatches || anyChild) {
+      visibleTaskIds.add(task.id);
+      return true;
+    }
+    return false;
+  };
+
   if (q) {
-    const checkTask = (task: TaskItem): boolean => {
-      const children = byParentId.get(task.id) ?? [];
-      let anyChild = false;
-      for (const c of children) {
-        if (checkTask(c)) anyChild = true;
-      }
-      const selfMatches = task.title.toLowerCase().includes(q);
-      if (selfMatches || anyChild) {
-        visibleTaskIds.add(task.id);
-        return true;
-      }
-      return false;
-    };
+    for (const r of standaloneRoots) {
+      checkTask(r);
+    }
 
     for (const g of goals) {
       if (g.archived) continue;
@@ -270,7 +307,7 @@ export function flattenGoalTree(
   const rows: FlatTreeRow[] = [];
   const visited = new Set<string>();
 
-  const walkTask = (goal: Goal, task: TaskItem, depth: number) => {
+  const walkTask = (goal: Goal | null, task: TaskItem, depth: number) => {
     if (visited.has(task.id)) return;
     visited.add(task.id);
 
@@ -303,6 +340,22 @@ export function flattenGoalTree(
       }
     }
   };
+
+  const visibleStandaloneRoots = q
+    ? standaloneRoots.filter((r) => visibleTaskIds.has(r.id))
+    : standaloneRoots;
+
+  if (visibleStandaloneRoots.length > 0) {
+    rows.push({
+      kind: 'section',
+      rowKey: 'section:standalone',
+      title: 'Standalone & Routine Tasks',
+      count: visibleStandaloneRoots.length,
+    });
+    for (const rootTask of visibleStandaloneRoots) {
+      walkTask(null, rootTask, 0);
+    }
+  }
 
   for (const goal of goals) {
     if (goal.archived) continue;

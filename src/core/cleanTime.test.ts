@@ -4,6 +4,7 @@ import {
   calculateDayBudget,
   calculatePlanVsReality,
   calculateWeekBudget,
+  getTaskDisplayForDate,
   getWakingIntervals,
   mergeIntervals,
   resolveRoutinesForDate,
@@ -15,6 +16,7 @@ import type {
   RoutineBlock,
   SessionLog,
   SleepConfig,
+  TaskItem,
 } from './types';
 
 test('mergeIntervals collapses overlapping and adjacent intervals cleanly', () => {
@@ -238,3 +240,78 @@ test('calculatePlanVsReality accurately computes per-goal drift minutes', () => 
   assert.equal(audit.byGoal.length, 1);
   assert.equal(audit.byGoal[0].abandonedBlocks, 1);
 });
+
+test('resolveRoutinesForDate respects per-day dayTimes overrides', () => {
+  const routines: RoutineBlock[] = [
+    {
+      id: 'r_shift',
+      label: 'Study / Gym Block',
+      daysOfWeek: [1, 2, 3], // Mon, Tue, Wed
+      startMinute: 540, // default 09:00
+      endMinute: 660, // default 11:00
+      dayTimes: {
+        '2': { startMinute: 1080, endMinute: 1200 }, // Tue: 18:00-20:00
+      },
+      enabled: true,
+    },
+  ];
+
+  // Monday Dec 14 uses default 09:00-11:00
+  const mon = resolveRoutinesForDate('2026-12-14', routines, []);
+  assert.equal(mon.active.length, 1);
+  assert.equal(mon.active[0].startMinute, 540);
+  assert.equal(mon.active[0].endMinute, 660);
+
+  // Tuesday Dec 15 uses override 18:00-20:00
+  const tue = resolveRoutinesForDate('2026-12-15', routines, []);
+  assert.equal(tue.active.length, 1);
+  assert.equal(tue.active[0].startMinute, 1080);
+  assert.equal(tue.active[0].endMinute, 1200);
+});
+
+test('getTaskDisplayForDate resolves dayVariants and per-date completions', () => {
+  const routineTask: TaskItem = {
+    id: 't_routine',
+    goalId: null,
+    parentId: null,
+    title: 'Daily Practice',
+    estimatedMinutes: 30,
+    completed: false,
+    taskKind: 'routine',
+    recurrenceDays: [1, 3, 5],
+    completedDates: ['2026-12-14'], // Completed Monday only
+    dayVariants: {
+      '1': { title: 'Monday Scales', estimatedMinutes: 45 },
+      '3': { title: 'Wednesday Etudes', estimatedMinutes: null },
+    },
+    order: 0,
+    createdAt: '2026-12-14T00:00:00Z',
+  };
+
+  // Monday Dec 14: active, uses variant title & 45m, marked completed
+  const mon = getTaskDisplayForDate(routineTask, '2026-12-14');
+  assert.equal(mon.activeOnDate, true);
+  assert.equal(mon.title, 'Monday Scales');
+  assert.equal(mon.estimatedMinutes, 45);
+  assert.equal(mon.completed, true);
+
+  // Tuesday Dec 15: not scheduled
+  const tue = getTaskDisplayForDate(routineTask, '2026-12-15');
+  assert.equal(tue.activeOnDate, false);
+  assert.equal(tue.completed, false);
+
+  // Wednesday Dec 16: active, uses variant title & explicit null duration, not completed
+  const wed = getTaskDisplayForDate(routineTask, '2026-12-16');
+  assert.equal(wed.activeOnDate, true);
+  assert.equal(wed.title, 'Wednesday Etudes');
+  assert.equal(wed.estimatedMinutes, null);
+  assert.equal(wed.completed, false);
+
+  // Friday Dec 18: active, falls back to base title & 30m
+  const fri = getTaskDisplayForDate(routineTask, '2026-12-18');
+  assert.equal(fri.activeOnDate, true);
+  assert.equal(fri.title, 'Daily Practice');
+  assert.equal(fri.estimatedMinutes, 30);
+  assert.equal(fri.completed, false);
+});
+

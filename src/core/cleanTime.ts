@@ -1,10 +1,12 @@
 import type {
   CalendarBlock,
+  DayOfWeekKey,
   Goal,
   HolidayException,
   RoutineBlock,
   SessionLog,
   SleepConfig,
+  TaskItem,
 } from './types';
 
 export interface MinuteInterval {
@@ -230,11 +232,30 @@ export function findHolidayForDate(
   return null;
 }
 
+function getRoutineWindowForDow(
+  routine: RoutineBlock,
+  dow: number
+): { startMinute: number; endMinute: number } {
+  const key = String(dow) as DayOfWeekKey;
+  const override = routine.dayTimes?.[key];
+  if (override) {
+    return {
+      startMinute: override.startMinute,
+      endMinute: override.endMinute,
+    };
+  }
+  return {
+    startMinute: routine.startMinute,
+    endMinute: routine.endMinute,
+  };
+}
+
 /**
  * Expands recurring routines onto a specific dateKey, accurately handling:
  * - Standard same-day routines (startMinute < endMinute)
  * - Midnight-crossing routines (startMinute > endMinute): tail portion on next day (0..endMinute)
  *   and head portion on the starting day (startMinute..1440)
+ * - Per-day time overrides (dayTimes) when a routine varies each day
  * - Holiday suppression on the date where the routine occurs.
  */
 export function resolveRoutinesForDate(
@@ -256,8 +277,9 @@ export function resolveRoutinesForDate(
 
     // 1. Routine starting on `dateKey`
     if (routine.daysOfWeek.includes(dow)) {
-      const start = routine.startMinute;
-      const end = routine.endMinute > routine.startMinute ? routine.endMinute : 1440;
+      const win = getRoutineWindowForDow(routine, dow);
+      const start = win.startMinute;
+      const end = win.endMinute > win.startMinute ? win.endMinute : 1440;
       if (end > start) {
         const instance: ResolvedRoutineInstance = {
           routineId: routine.id,
@@ -275,14 +297,15 @@ export function resolveRoutinesForDate(
     }
 
     // 2. Overnight tail from `prevDateKey` (when startMinute > endMinute)
-    if (routine.endMinute < routine.startMinute && routine.daysOfWeek.includes(prevDow)) {
-      if (routine.endMinute > 0) {
+    if (routine.daysOfWeek.includes(prevDow)) {
+      const prevWin = getRoutineWindowForDow(routine, prevDow);
+      if (prevWin.endMinute < prevWin.startMinute && prevWin.endMinute > 0) {
         const suppressedBy = holiday?.label ?? prevHoliday?.label ?? null;
         const tailInstance: ResolvedRoutineInstance = {
           routineId: routine.id,
           label: `${routine.label} (cont.)`,
           startMinute: 0,
-          endMinute: routine.endMinute,
+          endMinute: prevWin.endMinute,
           suppressedByHoliday: suppressedBy,
         };
         if (suppressedBy) {
@@ -298,6 +321,56 @@ export function resolveRoutinesForDate(
   suppressed.sort((a, b) => a.startMinute - b.startMinute);
 
   return { active, suppressed, holiday };
+}
+
+export interface ResolvedTaskForDate {
+  title: string;
+  estimatedMinutes: number | null;
+  completed: boolean;
+  activeOnDate: boolean;
+  isRoutine: boolean;
+}
+
+/**
+ * Resolves a TaskItem for a specific calendar dateKey, applying per-day routine
+ * variants (title/duration) and per-date completion tracking.
+ */
+export function getTaskDisplayForDate(
+  task: TaskItem,
+  dateKey: string
+): ResolvedTaskForDate {
+  const isRoutine = task.taskKind === 'routine';
+  if (!isRoutine) {
+    const activeOnDate = !task.dueDate || task.dueDate === dateKey;
+    return {
+      title: task.title,
+      estimatedMinutes: task.estimatedMinutes ?? null,
+      completed: task.completed,
+      activeOnDate,
+      isRoutine: false,
+    };
+  }
+
+  const dow = getDayOfWeek(dateKey);
+  const days = task.recurrenceDays && task.recurrenceDays.length > 0
+    ? task.recurrenceDays
+    : [0, 1, 2, 3, 4, 5, 6];
+  const activeOnDate = days.includes(dow);
+  const variant = task.dayVariants?.[String(dow) as DayOfWeekKey];
+  const title = variant?.title?.trim() || task.title;
+  const estimatedMinutes =
+    variant && variant.estimatedMinutes !== undefined
+      ? variant.estimatedMinutes
+      : task.estimatedMinutes ?? null;
+  const completed = Boolean(task.completedDates?.includes(dateKey));
+
+  return {
+    title,
+    estimatedMinutes,
+    completed,
+    activeOnDate,
+    isRoutine: true,
+  };
 }
 
 /**

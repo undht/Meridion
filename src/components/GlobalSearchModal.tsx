@@ -50,11 +50,16 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
 
     for (const t of state.tasks) {
       if (!q || t.title.toLowerCase().includes(q)) {
+        const scopeLabel = t.goalId
+          ? goalMap.get(t.goalId) ?? 'Goal'
+          : t.taskKind === 'routine'
+          ? 'Routine Task'
+          : 'Standalone';
         items.push({
           id: `task:${t.id}`,
           kind: 'task',
           title: t.title,
-          subtitle: `Task · ${goalMap.get(t.goalId) ?? 'Goal'}${
+          subtitle: `Task · ${scopeLabel}${
             t.estimatedMinutes != null && t.estimatedMinutes > 0 ? ` · ${t.estimatedMinutes}m` : ''
           }`,
           targetTab: 'goals',

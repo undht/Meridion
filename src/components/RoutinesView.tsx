@@ -12,8 +12,10 @@ import {
   parseTimeToMinutes,
 } from '../core/security';
 import type {
+  DayOfWeekKey,
   HolidayException,
   RoutineBlock,
+  RoutineDayTime,
   SleepConfig,
 } from '../core/types';
 
@@ -51,6 +53,10 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
   const [rtnStart, setRtnStart] = useState('09:00');
   const [rtnEnd, setRtnEnd] = useState('17:00');
   const [rtnDays, setRtnDays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [rtnVaryByDay, setRtnVaryByDay] = useState(false);
+  const [rtnDayTimeStrs, setRtnDayTimeStrs] = useState<
+    Record<number, { start: string; end: string }>
+  >({});
   const [rtnError, setRtnError] = useState<string | null>(null);
 
   // Inline routine editing state
@@ -59,6 +65,10 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
   const [editStart, setEditStart] = useState('09:00');
   const [editEnd, setEditEnd] = useState('17:00');
   const [editDays, setEditDays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [editVaryByDay, setEditVaryByDay] = useState(false);
+  const [editDayTimeStrs, setEditDayTimeStrs] = useState<
+    Record<number, { start: string; end: string }>
+  >({});
   const [editError, setEditError] = useState<string | null>(null);
 
   // New holiday form
@@ -80,6 +90,26 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
     );
   };
 
+  const buildDayTimesPayload = (
+    days: number[],
+    fallbackStart: number,
+    fallbackEnd: number,
+    map: Record<number, { start: string; end: string }>
+  ): Partial<Record<DayOfWeekKey, RoutineDayTime>> => {
+    const result: Partial<Record<DayOfWeekKey, RoutineDayTime>> = {};
+    for (const d of days) {
+      const entry = map[d];
+      const s = entry ? parseTimeToMinutes(entry.start) : fallbackStart;
+      const rawE = entry ? parseTimeToMinutes(entry.end) : fallbackEnd;
+      const e = rawE === 0 ? 1440 : rawE;
+      if (s === e) {
+        throw new Error(`Start and end times cannot be identical for ${DAY_LABELS[d]}.`);
+      }
+      result[String(d) as DayOfWeekKey] = { startMinute: s, endMinute: e };
+    }
+    return result;
+  };
+
   const handleAddRoutine = (e: React.FormEvent) => {
     e.preventDefault();
     const label = rtnLabel.trim();
@@ -89,32 +119,61 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
     }
     try {
       const startMinute = parseTimeToMinutes(rtnStart);
-      const endMinute = parseTimeToMinutes(rtnEnd);
+      const rawEnd = parseTimeToMinutes(rtnEnd);
+      const endMinute = rawEnd === 0 ? 1440 : rawEnd;
       if (startMinute === endMinute) {
         setRtnError('Start and end times cannot be identical.');
         return;
       }
+      const dayTimes = rtnVaryByDay
+        ? buildDayTimesPayload(rtnDays, startMinute, endMinute, rtnDayTimeStrs)
+        : null;
       onAddRoutine({
         id: generateId('rtn'),
         label,
         daysOfWeek: rtnDays,
         startMinute,
-        endMinute: endMinute === 0 ? 1440 : endMinute,
+        endMinute,
+        dayTimes,
         enabled: true,
       });
       setRtnLabel('');
+      setRtnVaryByDay(false);
+      setRtnDayTimeStrs({});
       setRtnError(null);
-    } catch {
-      setRtnError('Enter valid HH:MM times.');
+    } catch (err) {
+      setRtnError(
+        err instanceof Error && err.message.includes('identical')
+          ? err.message
+          : 'Enter valid HH:MM times.'
+      );
     }
   };
 
   const startEditingRoutine = (routine: RoutineBlock) => {
+    const defStart = formatMinutesToTime(routine.startMinute);
+    const defEnd = formatMinutesToTime(routine.endMinute === 1440 ? 0 : routine.endMinute);
     setEditingRoutineId(routine.id);
     setEditLabel(routine.label);
-    setEditStart(formatMinutesToTime(routine.startMinute));
-    setEditEnd(formatMinutesToTime(routine.endMinute === 1440 ? 0 : routine.endMinute));
+    setEditStart(defStart);
+    setEditEnd(defEnd);
     setEditDays([...routine.daysOfWeek]);
+    const hasDayTimes = Boolean(
+      routine.dayTimes && Object.keys(routine.dayTimes).length > 0
+    );
+    setEditVaryByDay(hasDayTimes);
+    const nextStrs: Record<number, { start: string; end: string }> = {};
+    if (routine.dayTimes) {
+      for (const [k, v] of Object.entries(routine.dayTimes)) {
+        if (v) {
+          nextStrs[Number(k)] = {
+            start: formatMinutesToTime(v.startMinute),
+            end: formatMinutesToTime(v.endMinute === 1440 ? 0 : v.endMinute),
+          };
+        }
+      }
+    }
+    setEditDayTimeStrs(nextStrs);
     setEditError(null);
   };
 
@@ -137,22 +196,31 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
     }
     try {
       const startMinute = parseTimeToMinutes(editStart);
-      const endMinute = parseTimeToMinutes(editEnd);
+      const rawEnd = parseTimeToMinutes(editEnd);
+      const endMinute = rawEnd === 0 ? 1440 : rawEnd;
       if (startMinute === endMinute) {
         setEditError('Start and end times cannot be identical.');
         return;
       }
+      const dayTimes = editVaryByDay
+        ? buildDayTimesPayload(editDays, startMinute, endMinute, editDayTimeStrs)
+        : null;
       onUpdateRoutine({
         ...routine,
         label,
         startMinute,
-        endMinute: endMinute === 0 ? 1440 : endMinute,
+        endMinute,
+        dayTimes,
         daysOfWeek: editDays,
       });
       setEditingRoutineId(null);
       setEditError(null);
-    } catch {
-      setEditError('Enter valid HH:MM times.');
+    } catch (err) {
+      setEditError(
+        err instanceof Error && err.message.includes('identical')
+          ? err.message
+          : 'Enter valid HH:MM times.'
+      );
     }
   };
 
@@ -402,6 +470,15 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-zinc-300 cursor-pointer select-none mr-2">
+                          <input
+                            type="checkbox"
+                            checked={editVaryByDay}
+                            onChange={(e) => setEditVaryByDay(e.target.checked)}
+                            className="rounded border-slate-300 dark:border-zinc-700 accent-slate-900 dark:accent-zinc-100"
+                          />
+                          <span>Vary hours by day</span>
+                        </label>
                         <button
                           type="button"
                           onClick={() => {
@@ -422,9 +499,59 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                         </button>
                       </div>
                     </div>
+
+                    {editVaryByDay && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-2 border-t border-slate-200/80 dark:border-zinc-700/70">
+                        {editDays.map((d) => {
+                          const entry = editDayTimeStrs[d] ?? {
+                            start: editStart,
+                            end: editEnd,
+                          };
+                          return (
+                            <div
+                              key={d}
+                              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-700"
+                            >
+                              <span className="text-xs font-medium text-slate-700 dark:text-zinc-300 w-8 shrink-0">
+                                {DAY_LABELS[d]}
+                              </span>
+                              <input
+                                type="time"
+                                value={entry.start}
+                                onChange={(e) =>
+                                  setEditDayTimeStrs((prev) => ({
+                                    ...prev,
+                                    [d]: { start: e.target.value, end: entry.end },
+                                  }))
+                                }
+                                aria-label={`${DAY_LABELS[d]} start time`}
+                                className="flex-1 min-w-0 px-1.5 py-1 text-[11px] font-mono bg-transparent text-slate-900 dark:text-zinc-100 border border-slate-200 dark:border-zinc-800 rounded"
+                              />
+                              <span className="text-[11px] text-slate-400">–</span>
+                              <input
+                                type="time"
+                                value={entry.end}
+                                onChange={(e) =>
+                                  setEditDayTimeStrs((prev) => ({
+                                    ...prev,
+                                    [d]: { start: entry.start, end: e.target.value },
+                                  }))
+                                }
+                                aria-label={`${DAY_LABELS[d]} end time`}
+                                className="flex-1 min-w-0 px-1.5 py-1 text-[11px] font-mono bg-transparent text-slate-900 dark:text-zinc-100 border border-slate-200 dark:border-zinc-800 rounded"
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </form>
                 );
               }
+
+              const hasDayTimes = Boolean(
+                r.dayTimes && Object.keys(r.dayTimes).length > 0
+              );
 
               return (
                 <div
@@ -450,9 +577,16 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                         {r.label}
                       </div>
                       <div className="text-xs text-slate-500 dark:text-zinc-400 font-mono tabular-nums mt-0.5">
-                        {formatMinutesToTime(r.startMinute)}–
-                        {formatMinutesToTime(r.endMinute)} ·{' '}
-                        {r.daysOfWeek.map((d) => DAY_LABELS[d]).join(', ')}
+                        {hasDayTimes
+                          ? r.daysOfWeek
+                              .map((d) => {
+                                const dt = r.dayTimes?.[String(d) as DayOfWeekKey];
+                                const s = dt ? dt.startMinute : r.startMinute;
+                                const e = dt ? dt.endMinute : r.endMinute;
+                                return `${DAY_LABELS[d]} ${formatMinutesToTime(s)}–${formatMinutesToTime(e)}`;
+                              })
+                              .join(' · ')
+                          : `${formatMinutesToTime(r.startMinute)}–${formatMinutesToTime(r.endMinute)} · ${r.daysOfWeek.map((d) => DAY_LABELS[d]).join(', ')}`}
                       </div>
                     </div>
                   </div>
@@ -542,25 +676,37 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-1" role="group" aria-label="Days of week">
-                {DAY_LABELS.map((lbl, idx) => {
-                  const active = rtnDays.includes(idx);
-                  return (
-                    <button
-                      key={lbl}
-                      type="button"
-                      onClick={() => toggleDay(idx)}
-                      aria-pressed={active}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors ${
-                        active
-                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
-                          : 'bg-white dark:bg-zinc-900 text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  );
-                })}
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-1" role="group" aria-label="Days of week">
+                  {DAY_LABELS.map((lbl, idx) => {
+                    const active = rtnDays.includes(idx);
+                    return (
+                      <button
+                        key={lbl}
+                        type="button"
+                        onClick={() => toggleDay(idx)}
+                        aria-pressed={active}
+                        className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors ${
+                          active
+                            ? 'bg-slate-900 text-white border-slate-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
+                            : 'bg-white dark:bg-zinc-900 text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-zinc-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={rtnVaryByDay}
+                    onChange={(e) => setRtnVaryByDay(e.target.checked)}
+                    className="rounded border-slate-300 dark:border-zinc-700 accent-slate-900 dark:accent-zinc-100"
+                  />
+                  <span>Vary hours each day</span>
+                </label>
               </div>
 
               <button
@@ -571,6 +717,52 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                 Add Routine
               </button>
             </div>
+
+            {rtnVaryByDay && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-2">
+                {rtnDays.map((d) => {
+                  const entry = rtnDayTimeStrs[d] ?? {
+                    start: rtnStart,
+                    end: rtnEnd,
+                  };
+                  return (
+                    <div
+                      key={d}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800"
+                    >
+                      <span className="text-xs font-medium text-slate-700 dark:text-zinc-300 w-8 shrink-0">
+                        {DAY_LABELS[d]}
+                      </span>
+                      <input
+                        type="time"
+                        value={entry.start}
+                        onChange={(e) =>
+                          setRtnDayTimeStrs((prev) => ({
+                            ...prev,
+                            [d]: { start: e.target.value, end: entry.end },
+                          }))
+                        }
+                        aria-label={`${DAY_LABELS[d]} start time`}
+                        className="flex-1 min-w-0 px-1.5 py-1 text-[11px] font-mono bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 border border-slate-200 dark:border-zinc-700 rounded"
+                      />
+                      <span className="text-[11px] text-slate-400">–</span>
+                      <input
+                        type="time"
+                        value={entry.end}
+                        onChange={(e) =>
+                          setRtnDayTimeStrs((prev) => ({
+                            ...prev,
+                            [d]: { start: entry.start, end: e.target.value },
+                          }))
+                        }
+                        aria-label={`${DAY_LABELS[d]} end time`}
+                        className="flex-1 min-w-0 px-1.5 py-1 text-[11px] font-mono bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 border border-slate-200 dark:border-zinc-700 rounded"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </form>
         </section>
 

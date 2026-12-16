@@ -31,6 +31,7 @@ import {
   calculateWeekBudget,
   formatDateKey,
   formatDurationCompact,
+  getTaskDisplayForDate,
   getWeekStartKey,
 } from './core/cleanTime';
 import { ACCENT_COLORS } from './core/colors';
@@ -414,9 +415,16 @@ export default function App() {
         ),
         tasks:
           outcome === 'completed' && activeFocusBlock.taskId
-            ? prev.tasks.map((t) =>
-                t.id === activeFocusBlock.taskId ? { ...t, completed: true } : t
-              )
+            ? prev.tasks.map((t) => {
+                if (t.id !== activeFocusBlock.taskId) return t;
+                if (t.taskKind === 'routine') {
+                  const existing = t.completedDates ?? [];
+                  return existing.includes(activeFocusBlock.date)
+                    ? t
+                    : { ...t, completedDates: [...existing, activeFocusBlock.date] };
+                }
+                return { ...t, completed: true };
+              })
             : prev.tasks,
         sessionLogs: [newLog, ...prev.sessionLogs],
       })
@@ -484,12 +492,22 @@ export default function App() {
     }));
   };
 
-  const handleToggleTask = (taskId: string) => {
+  const handleToggleTask = (taskId: string, dateKey?: string) => {
+    const targetDate = dateKey ?? selectedDate;
     mutate('Toggle task completion', (prev) => ({
       ...prev,
-      tasks: prev.tasks.map((t) =>
-        t.id === taskId ? { ...t, completed: !t.completed } : t
-      ),
+      tasks: prev.tasks.map((t) => {
+        if (t.id !== taskId) return t;
+        if (t.taskKind === 'routine') {
+          const existing = t.completedDates ?? [];
+          const hasDate = existing.includes(targetDate);
+          const nextDates = hasDate
+            ? existing.filter((d) => d !== targetDate)
+            : [...existing, targetDate].slice(-365);
+          return { ...t, completedDates: nextDates };
+        }
+        return { ...t, completed: !t.completed };
+      }),
     }));
   };
 
@@ -500,23 +518,29 @@ export default function App() {
     }));
   };
 
-  const handleQuickScheduleTask = (task: TaskItem, goal: Goal) => {
+  const handleQuickScheduleTask = (
+    task: TaskItem,
+    goal: Goal | null,
+    dateKeyOverride?: string
+  ) => {
+    const targetDate = dateKeyOverride ?? selectedDate;
+    const resolved = getTaskDisplayForDate(task, targetDate);
     const start = Math.max(state.sleepConfig.wakeMinute, 540);
     const duration = Math.max(
       15,
-      Math.min(240, Math.round((task.estimatedMinutes ?? 60) / 15) * 15)
+      Math.min(240, Math.round((resolved.estimatedMinutes ?? 60) / 15) * 15)
     );
     const end = Math.min(1440, start + duration);
     const block: CalendarBlock = {
       id: generateId('blk'),
-      title: task.title,
-      date: selectedDate,
+      title: resolved.title,
+      date: targetDate,
       startMinute: start,
       endMinute: end,
-      goalId: goal.id,
+      goalId: goal?.id ?? null,
       taskId: task.id,
-      color: goal.color,
-      plannedDate: selectedDate,
+      color: goal?.color ?? state.personalization.accentColor ?? 'blue',
+      plannedDate: targetDate,
       plannedStartMinute: start,
       plannedEndMinute: end,
       status: 'planned',
@@ -981,6 +1005,8 @@ export default function App() {
               onUpdateBlock={handleUpdateBlock}
               onDeleteBlock={handleDeleteBlock}
               onStartFocus={handleStartFocus}
+              onAddTask={handleAddTask}
+              onToggleTask={handleToggleTask}
             />
           )}
 
@@ -988,6 +1014,8 @@ export default function App() {
             <GoalsTreeView
               goals={state.goals}
               tasks={state.tasks}
+              selectedDate={selectedDate}
+              onSelectDate={setSelectedDate}
               onAddGoal={handleAddGoal}
               onUpdateGoal={handleUpdateGoal}
               onDeleteGoal={handleDeleteGoal}
