@@ -54,7 +54,9 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           id: `task:${t.id}`,
           kind: 'task',
           title: t.title,
-          subtitle: `Task · ${goalMap.get(t.goalId) ?? 'Goal'} · ${t.estimatedMinutes}m`,
+          subtitle: `Task · ${goalMap.get(t.goalId) ?? 'Goal'}${
+            t.estimatedMinutes != null && t.estimatedMinutes > 0 ? ` · ${t.estimatedMinutes}m` : ''
+          }`,
           targetTab: 'goals',
         });
       }

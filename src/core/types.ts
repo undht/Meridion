@@ -45,6 +45,7 @@ export interface Goal {
   targetDate: string; // YYYY-MM-DD
   color: AccentColor;
   priority: PriorityLevel;
+  estimatedMinutes?: number | null;
   archived: boolean;
   createdAt: string;
 }
@@ -54,7 +55,7 @@ export interface TaskItem {
   goalId: string;
   parentId: string | null; // null = direct child of Goal; otherwise nested subtask at arbitrary depth
   title: string;
-  estimatedMinutes: number;
+  estimatedMinutes?: number | null;
   completed: boolean;
   order: number;
   createdAt: string;
@@ -144,7 +145,7 @@ export interface RollbackSnapshot {
 
 export interface AiNestedTaskInput {
   title: string;
-  estimatedMinutes: number;
+  estimatedMinutes?: number | null;
   completed?: boolean;
   subtasks?: AiNestedTaskInput[];
 }
@@ -157,13 +158,14 @@ export interface AiCommandPayload {
     targetDate: string;
     color?: AccentColor;
     priority?: PriorityLevel;
+    estimatedMinutes?: number | null;
     tasks?: AiNestedTaskInput[];
   }>;
   tasks?: Array<{
     goalTitle?: string;
     goalId?: string;
     title: string;
-    estimatedMinutes: number;
+    estimatedMinutes?: number | null;
     subtasks?: AiNestedTaskInput[];
   }>;
   blocks?: Array<{

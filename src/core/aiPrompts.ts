@@ -72,7 +72,7 @@ Strict JSON Schema:
 Rules:
 - Valid colors: "blue" | "emerald" | "amber" | "violet" | "rose" | "teal".
 - Valid priorities: "high" | "medium" | "low".
-- Keep every leaf estimatedMinutes between 15 and 120.
+- "estimatedMinutes" is optional on goals and tasks; omit it unless time budgeting is needed (keep leaf estimates between 15 and 120 when included).
 - Do not include unknown keys.`;
   }
 

@@ -78,6 +78,7 @@ export function computeAllProgressRollups(
 } {
   const { byGoalRoot, byParentId, byId } = indexTasksByParent(tasks);
   const taskRollups = new Map<string, ProgressRollup>();
+  const taskAllTimed = new Map<string, boolean>();
   const visiting = new Set<string>();
 
   const computeTask = (taskId: string): ProgressRollup => {
@@ -97,14 +98,20 @@ export function computeAllProgressRollups(
 
     visiting.add(taskId);
     const children = byParentId.get(taskId) ?? [];
+    const selfMinutes =
+      typeof task.estimatedMinutes === 'number' && task.estimatedMinutes > 0
+        ? task.estimatedMinutes
+        : 0;
     let rollup: ProgressRollup;
+    let isAllTimed = false;
 
     if (children.length === 0) {
+      isAllTimed = selfMinutes > 0;
       rollup = {
         completedCount: task.completed ? 1 : 0,
         totalCount: 1,
-        completedMinutes: task.completed ? task.estimatedMinutes : 0,
-        totalMinutes: task.estimatedMinutes,
+        completedMinutes: task.completed ? selfMinutes : 0,
+        totalMinutes: selfMinutes,
         percent: task.completed ? 100 : 0,
       };
     } else {
@@ -112,6 +119,7 @@ export function computeAllProgressRollups(
       let totalCount = 0;
       let completedMinutes = 0;
       let totalMinutes = 0;
+      let childrenAllTimed = true;
 
       for (const child of children) {
         const cr = computeTask(child.id);
@@ -119,25 +127,39 @@ export function computeAllProgressRollups(
         totalCount += cr.totalCount;
         completedMinutes += cr.completedMinutes;
         totalMinutes += cr.totalMinutes;
+        if (!taskAllTimed.get(child.id)) {
+          childrenAllTimed = false;
+        }
       }
 
-      const percent =
+      const effectiveTotalMinutes = totalMinutes > 0 ? totalMinutes : selfMinutes;
+      const effectiveCompletedMinutes =
         totalMinutes > 0
+          ? completedMinutes
+          : selfMinutes > 0 && totalCount > 0
+          ? Math.round((selfMinutes * completedCount) / totalCount)
+          : 0;
+
+      const percent =
+        childrenAllTimed && totalMinutes > 0
           ? Math.round((completedMinutes / totalMinutes) * 100)
           : totalCount > 0
           ? Math.round((completedCount / totalCount) * 100)
           : 0;
 
+      isAllTimed = (childrenAllTimed && totalMinutes > 0) || selfMinutes > 0;
+
       rollup = {
         completedCount,
         totalCount,
-        completedMinutes,
-        totalMinutes,
+        completedMinutes: effectiveCompletedMinutes,
+        totalMinutes: effectiveTotalMinutes,
         percent,
       };
     }
 
     visiting.delete(taskId);
+    taskAllTimed.set(taskId, isAllTimed);
     taskRollups.set(taskId, rollup);
     return rollup;
   };
@@ -153,6 +175,7 @@ export function computeAllProgressRollups(
     let totalCount = 0;
     let completedMinutes = 0;
     let totalMinutes = 0;
+    let rootsAllTimed = roots.length > 0;
 
     for (const r of roots) {
       const rr = computeTask(r.id);
@@ -160,10 +183,25 @@ export function computeAllProgressRollups(
       totalCount += rr.totalCount;
       completedMinutes += rr.completedMinutes;
       totalMinutes += rr.totalMinutes;
+      if (!taskAllTimed.get(r.id)) {
+        rootsAllTimed = false;
+      }
     }
 
-    const percent =
+    const goalMinutes =
+      typeof goal.estimatedMinutes === 'number' && goal.estimatedMinutes > 0
+        ? goal.estimatedMinutes
+        : 0;
+    const effectiveTotalMinutes = totalMinutes > 0 ? totalMinutes : goalMinutes;
+    const effectiveCompletedMinutes =
       totalMinutes > 0
+        ? completedMinutes
+        : goalMinutes > 0 && totalCount > 0
+        ? Math.round((goalMinutes * completedCount) / totalCount)
+        : 0;
+
+    const percent =
+      rootsAllTimed && totalMinutes > 0
         ? Math.round((completedMinutes / totalMinutes) * 100)
         : totalCount > 0
         ? Math.round((completedCount / totalCount) * 100)
@@ -172,8 +210,8 @@ export function computeAllProgressRollups(
     goalRollups.set(goal.id, {
       completedCount,
       totalCount,
-      completedMinutes,
-      totalMinutes,
+      completedMinutes: effectiveCompletedMinutes,
+      totalMinutes: effectiveTotalMinutes,
       percent,
     });
   }
@@ -252,7 +290,7 @@ export function flattenGoalTree(
         completedCount: 0,
         totalCount: 1,
         completedMinutes: 0,
-        totalMinutes: task.estimatedMinutes,
+        totalMinutes: task.estimatedMinutes ?? 0,
         percent: 0,
       },
       hasChildren: children.length > 0,

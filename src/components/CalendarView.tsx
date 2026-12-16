@@ -353,7 +353,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         taskId: string;
         goalId: string;
         title: string;
-        estimatedMinutes: number;
+        estimatedMinutes?: number | null;
         color: AccentColor;
       };
       const start = clamp(
@@ -1091,10 +1091,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             <span className="truncate">
                               {goal?.title ?? 'Goal'}
                             </span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums shrink-0">
-                              {task.estimatedMinutes}m
-                            </span>
+                            {task.estimatedMinutes != null && task.estimatedMinutes > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono tabular-nums shrink-0">
+                                  {task.estimatedMinutes}m
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
                       </div>

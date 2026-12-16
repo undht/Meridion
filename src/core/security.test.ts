@@ -195,3 +195,53 @@ test('countWords enforces Quit-Tax minimum 10-word threshold accurately', () => 
     11
   );
 });
+
+test('Goals and sub-tasks allow opt-in estimatedMinutes and roll up untimed/mixed trees cleanly', () => {
+  const payload = parseAndValidateAiCommands(
+    JSON.stringify({
+      summary: 'Untimed and opt-in goal breakdown',
+      goals: [
+        {
+          title: 'Untimed Goal',
+          targetDate: '2026-12-30',
+          tasks: [
+            { title: 'Untimed Leaf A' },
+            { title: 'Timed Leaf B', estimatedMinutes: 60 },
+          ],
+        },
+        {
+          title: 'Goal With Direct Time Budget',
+          targetDate: '2026-12-31',
+          estimatedMinutes: 300,
+          tasks: [{ title: 'Untimed Step 1' }, { title: 'Untimed Step 2', completed: true }],
+        },
+      ],
+    })
+  );
+
+  const base = createSeedWorkspaceState(new Date('2026-12-15T09:00:00Z'));
+  const diff = buildAiCommandDiff(base, payload);
+  assert.equal(diff.goalsToAdd.length, 2);
+  assert.equal(diff.tasksToAdd.length, 4);
+  assert.equal(diff.tasksToAdd[0].estimatedMinutes, null);
+  assert.equal(diff.tasksToAdd[1].estimatedMinutes, 60);
+  assert.equal(diff.goalsToAdd[1].estimatedMinutes, 300);
+
+  // Mark Untimed Leaf A completed and check mixed sibling progress isn't dropped to 0%
+  const tasksWithCompletion = diff.tasksToAdd.map((t, i) =>
+    i === 0 ? { ...t, completed: true } : t
+  );
+  const { goalRollups } = computeAllProgressRollups(diff.goalsToAdd, tasksWithCompletion);
+
+  const mixedGoalRollup = goalRollups.get(diff.goalsToAdd[0].id)!;
+  assert.equal(mixedGoalRollup.completedCount, 1);
+  assert.equal(mixedGoalRollup.totalCount, 2);
+  assert.equal(mixedGoalRollup.totalMinutes, 60);
+  assert.equal(mixedGoalRollup.percent, 50);
+
+  const budgetedGoalRollup = goalRollups.get(diff.goalsToAdd[1].id)!;
+  assert.equal(budgetedGoalRollup.completedCount, 1);
+  assert.equal(budgetedGoalRollup.totalCount, 2);
+  assert.equal(budgetedGoalRollup.totalMinutes, 300);
+  assert.equal(budgetedGoalRollup.percent, 50);
+});

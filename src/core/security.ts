@@ -126,6 +126,7 @@ export const GoalSchema = z
     targetDate: DateKeySchema,
     color: AccentColorSchema,
     priority: PrioritySchema,
+    estimatedMinutes: z.number().int().min(5).max(60000).nullable().optional(),
     archived: z.boolean(),
     createdAt: z.string().max(64),
   })
@@ -137,7 +138,7 @@ export const TaskItemSchema = z
     goalId: z.string().regex(ID_REGEX),
     parentId: z.string().regex(ID_REGEX).nullable(),
     title: z.string().trim().min(1).max(200),
-    estimatedMinutes: z.number().int().min(5).max(1440),
+    estimatedMinutes: z.number().int().min(5).max(1440).nullable().optional(),
     completed: z.boolean(),
     order: z.number().int().min(0).max(100000),
     createdAt: z.string().max(64),
@@ -245,7 +246,7 @@ function createNestedTaskSchema(maxDepth: number): z.ZodType<AiNestedTaskInput> 
     return z
       .object({
         title: z.string().trim().min(1).max(200),
-        estimatedMinutes: z.number().int().min(5).max(1440),
+        estimatedMinutes: z.number().int().min(5).max(1440).nullable().optional(),
         completed: z.boolean().optional(),
       })
       .strict();
@@ -253,7 +254,7 @@ function createNestedTaskSchema(maxDepth: number): z.ZodType<AiNestedTaskInput> 
   return z
     .object({
       title: z.string().trim().min(1).max(200),
-      estimatedMinutes: z.number().int().min(5).max(1440),
+      estimatedMinutes: z.number().int().min(5).max(1440).nullable().optional(),
       completed: z.boolean().optional(),
       subtasks: z.array(createNestedTaskSchema(maxDepth - 1)).max(40).optional(),
     })
@@ -274,6 +275,7 @@ export const AiCommandPayloadSchema: z.ZodType<AiCommandPayload> = z
             targetDate: DateKeySchema,
             color: AccentColorSchema.optional(),
             priority: PrioritySchema.optional(),
+            estimatedMinutes: z.number().int().min(5).max(60000).nullable().optional(),
             tasks: z.array(AiNestedTaskSchema).max(50).optional(),
           })
           .strict()
@@ -287,7 +289,7 @@ export const AiCommandPayloadSchema: z.ZodType<AiCommandPayload> = z
             goalTitle: z.string().trim().min(1).max(140).optional(),
             goalId: z.string().regex(ID_REGEX).optional(),
             title: z.string().trim().min(1).max(200),
-            estimatedMinutes: z.number().int().min(5).max(1440),
+            estimatedMinutes: z.number().int().min(5).max(1440).nullable().optional(),
             subtasks: z.array(AiNestedTaskSchema).max(40).optional(),
           })
           .strict()

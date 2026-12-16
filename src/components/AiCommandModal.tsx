@@ -270,7 +270,10 @@ export const AiCommandModal: React.FC<AiCommandModalProps> = ({
                         <ul className="space-y-0.5 pl-3 max-h-28 overflow-y-auto">
                           {validation.diff.tasksToAdd.map((t) => (
                             <li key={t.id} className="truncate">
-                              + {t.title} ({t.estimatedMinutes}m)
+                              + {t.title}
+                              {t.estimatedMinutes != null && t.estimatedMinutes > 0
+                                ? ` (${t.estimatedMinutes}m)`
+                                : ''}
                             </li>
                           ))}
                         </ul>

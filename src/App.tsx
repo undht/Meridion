@@ -455,6 +455,13 @@ export default function App() {
     }));
   };
 
+  const handleUpdateGoal = (goal: Goal) => {
+    mutate(`Update goal "${goal.title}"`, (prev) => ({
+      ...prev,
+      goals: prev.goals.map((g) => (g.id === goal.id ? goal : g)),
+    }));
+  };
+
   const handleDeleteGoal = (goalId: string) => {
     mutate('Delete goal', (prev) => ({
       ...prev,
@@ -467,6 +474,13 @@ export default function App() {
     mutate(`Add task "${task.title}"`, (prev) => ({
       ...prev,
       tasks: [...prev.tasks, task],
+    }));
+  };
+
+  const handleUpdateTask = (task: TaskItem) => {
+    mutate(`Update task "${task.title}"`, (prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) => (t.id === task.id ? task : t)),
     }));
   };
 
@@ -488,7 +502,10 @@ export default function App() {
 
   const handleQuickScheduleTask = (task: TaskItem, goal: Goal) => {
     const start = Math.max(state.sleepConfig.wakeMinute, 540);
-    const duration = Math.max(15, Math.min(240, Math.round(task.estimatedMinutes / 15) * 15));
+    const duration = Math.max(
+      15,
+      Math.min(240, Math.round((task.estimatedMinutes ?? 60) / 15) * 15)
+    );
     const end = Math.min(1440, start + duration);
     const block: CalendarBlock = {
       id: generateId('blk'),
@@ -972,8 +989,10 @@ export default function App() {
               goals={state.goals}
               tasks={state.tasks}
               onAddGoal={handleAddGoal}
+              onUpdateGoal={handleUpdateGoal}
               onDeleteGoal={handleDeleteGoal}
               onAddTask={handleAddTask}
+              onUpdateTask={handleUpdateTask}
               onToggleTask={handleToggleTask}
               onDeleteTaskCascade={handleDeleteTaskCascade}
               onQuickScheduleTask={handleQuickScheduleTask}

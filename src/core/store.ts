@@ -123,7 +123,7 @@ export function buildAiCommandDiff(
         goalId,
         parentId,
         title: item.title.trim(),
-        estimatedMinutes: item.estimatedMinutes,
+        estimatedMinutes: item.estimatedMinutes ?? null,
         completed: item.completed ?? false,
         order: startOrder + idx,
         createdAt: nowIso,
@@ -144,6 +144,7 @@ export function buildAiCommandDiff(
         targetDate: g.targetDate,
         color: g.color ?? 'blue',
         priority: g.priority ?? 'medium',
+        estimatedMinutes: g.estimatedMinutes ?? null,
         archived: false,
         createdAt: nowIso,
       };
@@ -178,7 +179,7 @@ export function buildAiCommandDiff(
         [
           {
             title: t.title,
-            estimatedMinutes: t.estimatedMinutes,
+            estimatedMinutes: t.estimatedMinutes ?? null,
             subtasks: t.subtasks,
           },
         ],

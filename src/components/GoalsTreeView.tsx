@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clock,
   GripVertical,
   Plus,
   Search,
@@ -20,8 +21,10 @@ interface GoalsTreeViewProps {
   goals: Goal[];
   tasks: TaskItem[];
   onAddGoal: (goal: Goal) => void;
+  onUpdateGoal: (goal: Goal) => void;
   onDeleteGoal: (goalId: string) => void;
   onAddTask: (task: TaskItem) => void;
+  onUpdateTask: (task: TaskItem) => void;
   onToggleTask: (taskId: string) => void;
   onDeleteTaskCascade: (taskIds: Set<string>) => void;
   onQuickScheduleTask: (task: TaskItem, goal: Goal) => void;
@@ -34,8 +37,10 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
   goals,
   tasks,
   onAddGoal,
+  onUpdateGoal,
   onDeleteGoal,
   onAddTask,
+  onUpdateTask,
   onToggleTask,
   onDeleteTaskCascade,
   onQuickScheduleTask,
@@ -53,7 +58,15 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
     parentLabel: string;
   } | null>(null);
   const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [useTaskTime, setUseTaskTime] = useState(false);
   const [newTaskMinutes, setNewTaskMinutes] = useState(45);
+
+  // Inline opt-in time editor for existing goal or task rows
+  const [editingTime, setEditingTime] = useState<{
+    kind: 'goal' | 'task';
+    id: string;
+    minutes: number;
+  } | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -102,7 +115,9 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
       goalId: addingUnder.goalId,
       parentId: addingUnder.parentId,
       title: trimmed,
-      estimatedMinutes: Math.max(5, Math.min(1440, Math.round(newTaskMinutes))),
+      estimatedMinutes: useTaskTime
+        ? Math.max(5, Math.min(1440, Math.round(newTaskMinutes || 30)))
+        : null,
       completed: false,
       order: siblingCount,
       createdAt: new Date().toISOString(),
@@ -117,8 +132,35 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
     });
 
     setNewTaskTitle('');
+    setUseTaskTime(false);
     setNewTaskMinutes(45);
     setAddingUnder(null);
+  };
+
+  const commitInlineTime = (
+    target: { kind: 'goal'; goal: Goal } | { kind: 'task'; task: TaskItem },
+    nextMinutes: number | null
+  ) => {
+    if (target.kind === 'goal') {
+      const clamped =
+        nextMinutes === null
+          ? null
+          : Math.max(5, Math.min(60000, Math.round(nextMinutes)));
+      onUpdateGoal({
+        ...target.goal,
+        estimatedMinutes: clamped,
+      });
+    } else {
+      const clamped =
+        nextMinutes === null
+          ? null
+          : Math.max(5, Math.min(1440, Math.round(nextMinutes)));
+      onUpdateTask({
+        ...target.task,
+        estimatedMinutes: clamped,
+      });
+    }
+    setEditingTime(null);
   };
 
   return (
@@ -179,20 +221,30 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
             aria-label="New sub-task title"
             className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 border border-slate-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-blue-600"
           />
-          <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-zinc-300">
-            <span>Est.</span>
+          <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-zinc-300 cursor-pointer select-none whitespace-nowrap">
             <input
-              type="number"
-              min={5}
-              max={480}
-              step={5}
-              value={newTaskMinutes}
-              onChange={(e) => setNewTaskMinutes(Number(e.target.value) || 30)}
-              aria-label="Estimated minutes"
-              className="w-16 px-2 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded-lg"
+              type="checkbox"
+              checked={useTaskTime}
+              onChange={(e) => setUseTaskTime(e.target.checked)}
+              className="rounded border-slate-300 dark:border-zinc-700 accent-slate-900 dark:accent-zinc-100"
             />
-            <span>min</span>
+            <span>Set time</span>
           </label>
+          {useTaskTime && (
+            <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-zinc-300">
+              <input
+                type="number"
+                min={5}
+                max={1440}
+                step={5}
+                value={newTaskMinutes}
+                onChange={(e) => setNewTaskMinutes(Number(e.target.value) || 30)}
+                aria-label="Estimated minutes"
+                className="w-16 px-2 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded-lg"
+              />
+              <span>min</span>
+            </label>
+          )}
           <button
             type="submit"
             className="px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 rounded-lg whitespace-nowrap"
@@ -201,7 +253,11 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setAddingUnder(null)}
+            onClick={() => {
+              setAddingUnder(null);
+              setUseTaskTime(false);
+              setNewTaskMinutes(45);
+            }}
             aria-label="Cancel adding sub-task"
             className="p-1.5 text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-100"
           >
@@ -254,7 +310,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                       right: 0,
                       height: `${ROW_HEIGHT}px`,
                     }}
-                    className="flex items-center justify-between gap-3 px-6 bg-slate-50/80 dark:bg-zinc-900/90 border-b border-slate-200 dark:border-zinc-800 hover:bg-slate-100/80 dark:hover:bg-zinc-800/80 transition-colors"
+                    className="group flex items-center justify-between gap-3 px-6 bg-slate-50/80 dark:bg-zinc-900/90 border-b border-slate-200 dark:border-zinc-800 hover:bg-slate-100/80 dark:hover:bg-zinc-800/80 transition-colors"
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <button
@@ -288,7 +344,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-4 shrink-0">
+                    <div className="flex items-center gap-3 shrink-0">
                       {/* Automatic parent progress rollup */}
                       <div className="flex items-center gap-2 w-36">
                         <div className="flex-1 h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-full overflow-hidden">
@@ -302,9 +358,102 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                         </span>
                       </div>
 
-                      <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-zinc-400 hidden md:inline w-20 text-right">
-                        {formatDurationCompact(row.progress.totalMinutes)}
-                      </span>
+                      {editingTime?.kind === 'goal' && editingTime.id === row.goal.id ? (
+                        <div className="hidden md:flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={5}
+                            max={60000}
+                            step={5}
+                            autoFocus
+                            value={editingTime.minutes}
+                            onChange={(e) =>
+                              setEditingTime({
+                                kind: 'goal',
+                                id: row.goal.id,
+                                minutes: Number(e.target.value) || 0,
+                              })
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                commitInlineTime(
+                                  { kind: 'goal', goal: row.goal },
+                                  editingTime.minutes > 0 ? editingTime.minutes : null
+                                );
+                              } else if (e.key === 'Escape') {
+                                setEditingTime(null);
+                              }
+                            }}
+                            aria-label={`Time estimate in minutes for ${row.goal.title}`}
+                            className="w-16 px-1.5 py-0.5 text-xs font-mono tabular-nums bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              commitInlineTime(
+                                { kind: 'goal', goal: row.goal },
+                                editingTime.minutes > 0 ? editingTime.minutes : null
+                              )
+                            }
+                            title="Save time estimate"
+                            aria-label="Save time estimate"
+                            className="p-1 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              commitInlineTime({ kind: 'goal', goal: row.goal }, null)
+                            }
+                            title="Clear time estimate"
+                            aria-label="Clear time estimate"
+                            className="p-1 text-slate-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : row.progress.totalMinutes > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingTime({
+                              kind: 'goal',
+                              id: row.goal.id,
+                              minutes:
+                                row.goal.estimatedMinutes && row.goal.estimatedMinutes > 0
+                                  ? row.goal.estimatedMinutes
+                                  : row.progress.totalMinutes,
+                            })
+                          }
+                          title={
+                            row.goal.estimatedMinutes &&
+                            row.progress.totalMinutes === row.goal.estimatedMinutes
+                              ? 'Edit or clear goal time'
+                              : 'Rolled-up time (click to set goal target)'
+                          }
+                          className="hidden md:inline-flex items-center justify-end text-xs font-mono tabular-nums text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 min-w-[3.5rem] px-1.5 py-0.5 rounded hover:bg-slate-200/60 dark:hover:bg-zinc-800"
+                        >
+                          {formatDurationCompact(row.progress.totalMinutes)}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingTime({
+                              kind: 'goal',
+                              id: row.goal.id,
+                              minutes: 60,
+                            })
+                          }
+                          title="Set optional time for this goal"
+                          aria-label={`Set time for ${row.goal.title}`}
+                          className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200 opacity-0 group-hover:opacity-100 focus:opacity-100 rounded hover:bg-slate-200/60 dark:hover:bg-zinc-800 transition-opacity"
+                        >
+                          <Clock className="w-3 h-3" />
+                        </button>
+                      )}
 
                       <div className="flex items-center gap-1">
                         <button
@@ -349,7 +498,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                         taskId: row.task.id,
                         goalId: row.goal.id,
                         title: row.task.title,
-                        estimatedMinutes: row.task.estimatedMinutes,
+                        estimatedMinutes: row.task.estimatedMinutes ?? 60,
                         color: row.goal.color,
                       })
                     );
@@ -428,7 +577,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex items-center gap-2.5 shrink-0">
                     {row.hasChildren && (
                       <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-zinc-400">
                         {row.progress.completedCount}/{row.progress.totalCount} ·{' '}
@@ -436,13 +585,107 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                       </span>
                     )}
 
-                    <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-zinc-400 w-14 text-right">
-                      {formatDurationCompact(
-                        row.hasChildren
+                    {editingTime?.kind === 'task' && editingTime.id === row.task.id ? (
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min={5}
+                          max={1440}
+                          step={5}
+                          autoFocus
+                          value={editingTime.minutes}
+                          onChange={(e) =>
+                            setEditingTime({
+                              kind: 'task',
+                              id: row.task.id,
+                              minutes: Number(e.target.value) || 0,
+                            })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              commitInlineTime(
+                                { kind: 'task', task: row.task },
+                                editingTime.minutes > 0 ? editingTime.minutes : null
+                              );
+                            } else if (e.key === 'Escape') {
+                              setEditingTime(null);
+                            }
+                          }}
+                          aria-label={`Time estimate in minutes for ${row.task.title}`}
+                          className="w-16 px-1.5 py-0.5 text-xs font-mono tabular-nums bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            commitInlineTime(
+                              { kind: 'task', task: row.task },
+                              editingTime.minutes > 0 ? editingTime.minutes : null
+                            )
+                          }
+                          title="Save time estimate"
+                          aria-label="Save time estimate"
+                          className="p-1 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            commitInlineTime({ kind: 'task', task: row.task }, null)
+                          }
+                          title="Clear time estimate"
+                          aria-label="Clear time estimate"
+                          className="p-1 text-slate-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      (() => {
+                        const displayMinutes = row.hasChildren
                           ? row.progress.totalMinutes
-                          : row.task.estimatedMinutes
-                      )}
-                    </span>
+                          : row.task.estimatedMinutes ?? 0;
+                        if (displayMinutes > 0) {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingTime({
+                                  kind: 'task',
+                                  id: row.task.id,
+                                  minutes:
+                                    row.task.estimatedMinutes && row.task.estimatedMinutes > 0
+                                      ? row.task.estimatedMinutes
+                                      : displayMinutes,
+                                })
+                              }
+                              title="Edit or clear time estimate"
+                              className="text-xs font-mono tabular-nums text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 px-1.5 py-0.5 rounded hover:bg-slate-200/60 dark:hover:bg-zinc-800 text-right"
+                            >
+                              {formatDurationCompact(displayMinutes)}
+                            </button>
+                          );
+                        }
+                        return (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingTime({
+                                kind: 'task',
+                                id: row.task.id,
+                                minutes: 30,
+                              })
+                            }
+                            title="Set optional time"
+                            aria-label={`Set time for ${row.task.title}`}
+                            className="p-1 text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200 opacity-0 group-hover:opacity-100 focus:opacity-100 rounded hover:bg-slate-200/60 dark:hover:bg-zinc-800 transition-opacity"
+                          >
+                            <Clock className="w-3.5 h-3.5" />
+                          </button>
+                        );
+                      })()
+                    )}
 
                     <div className="flex items-center gap-1">
                       <button
@@ -519,6 +762,8 @@ const NewGoalModal: React.FC<NewGoalModalProps> = ({ onClose, onCreate }) => {
   const [targetDate, setTargetDate] = useState(defaultTarget);
   const [priority, setPriority] = useState<PriorityLevel>('high');
   const [color, setColor] = useState<AccentColor>('blue');
+  const [useGoalTime, setUseGoalTime] = useState(false);
+  const [goalMinutes, setGoalMinutes] = useState(60);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -535,6 +780,9 @@ const NewGoalModal: React.FC<NewGoalModalProps> = ({ onClose, onCreate }) => {
       targetDate,
       priority,
       color,
+      estimatedMinutes: useGoalTime
+        ? Math.max(5, Math.min(60000, Math.round(goalMinutes || 60)))
+        : null,
       archived: false,
       createdAt: new Date().toISOString(),
     });
@@ -640,6 +888,35 @@ const NewGoalModal: React.FC<NewGoalModalProps> = ({ onClose, onCreate }) => {
                 <option value="low">Low</option>
               </select>
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={useGoalTime}
+                onChange={(e) => setUseGoalTime(e.target.checked)}
+                className="rounded border-slate-300 dark:border-zinc-700 accent-slate-900 dark:accent-zinc-100"
+              />
+              <span>Set time budget (optional)</span>
+            </label>
+            {useGoalTime && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={5}
+                  max={60000}
+                  step={5}
+                  value={goalMinutes}
+                  onChange={(e) => setGoalMinutes(Number(e.target.value) || 60)}
+                  aria-label="Goal time budget in minutes"
+                  className="w-24 px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 rounded-lg"
+                />
+                <span className="text-xs text-slate-500 dark:text-zinc-400">
+                  min ({formatDurationCompact(Math.max(5, Math.min(60000, Math.round(goalMinutes || 60))))})
+                </span>
+              </div>
+            )}
           </div>
 
           <div>
