@@ -1,22 +1,19 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   Check,
   CheckCircle2,
-  Cloud,
+  ChevronDown,
+  ChevronUp,
   CloudDownload,
   CloudUpload,
   Copy,
   Download,
-  ExternalLink,
   FileUp,
+  Loader2,
   LogOut,
-  RefreshCw,
   RotateCcw,
   ShieldCheck,
-  Trash2,
   Upload,
-  X,
 } from 'lucide-react';
 import {
   createPortableBackupBundle,
@@ -26,27 +23,24 @@ import {
   type VerifiedBackupPreview,
 } from '../core/backup';
 import {
-  DRIVE_SYNC_FILENAME,
-  DriveAuthError,
-  type DriveSyncFile,
-  type DriveUser,
-  UnauthorizedDomainError,
-  createDriveSyncFile,
-  deleteDriveFile,
-  downloadDriveFileText,
-  googleDriveSignIn,
-  googleDriveSignOut,
-  initDriveAuth,
-  listDriveSyncFiles,
-  updateDriveSyncFile,
+  DEFAULT_DRIVE_BACKUP_FILENAME,
+  clearGoogleDriveMemorySession,
+  downloadDriveBackupText,
+  hasActiveDriveMemoryToken,
+  listAppDriveBackups,
+  uploadBackupToGoogleDrive,
+  type DriveBackupFileEntry,
 } from '../core/googleDrive';
 import {
+  loadDriveSyncMeta,
+  loadGoogleClientId,
   loadRollbackSnapshot,
+  saveDriveSyncMeta,
+  saveGoogleClientId,
   saveRollbackSnapshot,
 } from '../core/indexedDb';
-import { createEmptyWorkspaceState } from '../core/seedData';
 import { computeBackupDiff, type BackupDiffSummary } from '../core/store';
-import type { RollbackSnapshot, WorkspaceState } from '../core/types';
+import type { DriveSyncMeta, RollbackSnapshot, WorkspaceState } from '../core/types';
 
 interface BackupSyncViewProps {
   state: WorkspaceState;
@@ -56,9 +50,12 @@ interface BackupSyncViewProps {
   ) => Promise<void> | void;
 }
 
-type DriveConfirmAction =
-  | { kind: 'overwrite'; file: DriveSyncFile }
-  | { kind: 'delete'; file: DriveSyncFile };
+function formatFileSize(bytes: number | null): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
   state,
@@ -69,156 +66,38 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const [pendingRestore, setPendingRestore] = useState<{
+    sourceLabel: string;
     verified: VerifiedBackupPreview;
     diff: BackupDiffSummary;
-    sourceLabel: string;
   } | null>(null);
 
   const [rollback, setRollback] = useState<RollbackSnapshot | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
 
-  // Google Drive Auth & Live File State
-  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-  const [needsAuth, setNeedsAuth] = useState(true);
-  const [driveUser, setDriveUser] = useState<DriveUser | null>(null);
-  const [driveToken, setDriveToken] = useState<string | null>(null);
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
-  const [authNotice, setAuthNotice] = useState<string | null>(null);
-  const [unauthorizedDomain, setUnauthorizedDomain] = useState<{
-    domain: string;
-    projectId: string;
-    firebaseSettingsUrl: string;
-    gcpCredentialsUrl: string;
-  } | null>(null);
-  const [domainCopied, setDomainCopied] = useState<string | null>(null);
+  // Zero-Firebase Google Drive direct client-side state
+  const [googleClientId, setGoogleClientId] = useState('');
+  const [driveMeta, setDriveMeta] = useState<DriveSyncMeta>({
+    lastSyncedAt: null,
+    fileId: null,
+    fileName: null,
+  });
+  const [driveBusy, setDriveBusy] = useState<'export' | 'list' | 'download' | null>(null);
+  const [driveFiles, setDriveFiles] = useState<DriveBackupFileEntry[] | null>(null);
+  const [confirmDriveOverwrite, setConfirmDriveOverwrite] = useState(false);
+  const [showSetupGuide, setShowSetupGuide] = useState(false);
+  const [copiedOrigin, setCopiedOrigin] = useState(false);
+  const [hasMemorySession, setHasMemorySession] = useState(false);
 
-  const [driveFiles, setDriveFiles] = useState<DriveSyncFile[]>([]);
-  const [isLoadingFiles, setIsLoadingFiles] = useState(false);
-  const [isSyncingDrive, setIsSyncingDrive] = useState(false);
-  const [driveBusyFileId, setDriveBusyFileId] = useState<string | null>(null);
-  const [driveError, setDriveError] = useState<string | null>(null);
-  const [confirmDriveAction, setConfirmDriveAction] =
-    useState<DriveConfirmAction | null>(null);
+  const currentOrigin =
+    typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
 
   useEffect(() => {
     void loadRollbackSnapshot().then((snap) => setRollback(snap));
+    void loadGoogleClientId().then((id) => {
+      setGoogleClientId(id);
+      setHasMemorySession(hasActiveDriveMemoryToken(id));
+    });
+    void loadDriveSyncMeta().then((meta) => setDriveMeta(meta));
   }, []);
-
-  const refreshDriveFiles = useCallback(async (token: string) => {
-    setIsLoadingFiles(true);
-    setDriveError(null);
-    try {
-      const files = await listDriveSyncFiles(token);
-      setDriveFiles(files);
-    } catch (err) {
-      if (err instanceof DriveAuthError) {
-        setDriveToken(null);
-        setNeedsAuth(true);
-        setAuthNotice(err.message);
-      } else {
-        setDriveError(
-          err instanceof Error ? err.message : 'Failed to load Google Drive files.'
-        );
-      }
-    } finally {
-      setIsLoadingFiles(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const unsubscribe = initDriveAuth(
-      (signedInUser, accessToken) => {
-        setDriveUser(signedInUser);
-        setDriveToken(accessToken);
-        setNeedsAuth(false);
-        setIsCheckingAuth(false);
-        setAuthNotice(null);
-        setUnauthorizedDomain(null);
-        void refreshDriveFiles(accessToken);
-      },
-      () => {
-        setDriveUser(null);
-        setDriveToken(null);
-        setDriveFiles([]);
-        setNeedsAuth(true);
-        setIsCheckingAuth(false);
-      }
-    );
-    return unsubscribe;
-  }, [refreshDriveFiles]);
-
-  const handleCopyText = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setDomainCopied(text);
-      setTimeout(() => setDomainCopied(null), 2500);
-    } catch {
-      // Fallback if clipboard API is constrained
-      setDomainCopied(text);
-      setTimeout(() => setDomainCopied(null), 2500);
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    setIsLoggingIn(true);
-    setAuthNotice(null);
-    setDriveError(null);
-    setUnauthorizedDomain(null);
-    try {
-      const result = await googleDriveSignIn();
-      setDriveUser(result.user);
-      setDriveToken(result.accessToken);
-      setNeedsAuth(false);
-      setUnauthorizedDomain(null);
-      await refreshDriveFiles(result.accessToken);
-    } catch (err) {
-      if (err instanceof UnauthorizedDomainError) {
-        setUnauthorizedDomain({
-          domain: err.domain,
-          projectId: err.projectId,
-          firebaseSettingsUrl: err.firebaseSettingsUrl,
-          gcpCredentialsUrl: err.gcpCredentialsUrl,
-        });
-        setAuthNotice(
-          `Domain authorization required: "${err.domain}" is not yet registered in Firebase Authentication settings.`
-        );
-      } else {
-        const msg = err instanceof Error ? err.message : '';
-        if (msg.includes('unauthorized-domain')) {
-          const currentDomain =
-            typeof window !== 'undefined' ? window.location.hostname : 'current domain';
-          setUnauthorizedDomain({
-            domain: currentDomain,
-            projectId: 'gen-lang-client-0634932642',
-            firebaseSettingsUrl:
-              'https://console.firebase.google.com/project/gen-lang-client-0634932642/authentication/settings',
-            gcpCredentialsUrl:
-              'https://console.cloud.google.com/apis/credentials?project=gen-lang-client-0634932642',
-          });
-          setAuthNotice(
-            `Domain authorization required: "${currentDomain}" is not yet registered in Firebase Authentication settings.`
-          );
-        } else {
-          setAuthNotice(
-            err instanceof Error && err.message
-              ? `Google sign-in failed: ${err.message}`
-              : 'Sign-in was cancelled or blocked. Please allow pop-ups and try again.'
-          );
-        }
-      }
-    } finally {
-      setIsLoggingIn(false);
-    }
-  };
-
-  const handleGoogleSignOut = async () => {
-    setDriveError(null);
-    await googleDriveSignOut();
-    setDriveUser(null);
-    setDriveToken(null);
-    setDriveFiles([]);
-    setNeedsAuth(true);
-  };
 
   const handleLocalDownload = async () => {
     setErrorMessage(null);
@@ -246,7 +125,7 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
         verified.bundle.exportedAt,
         verified.sanitizedBlobs.length
       );
-      setPendingRestore({ verified, diff, sourceLabel });
+      setPendingRestore({ sourceLabel, verified, diff });
     } catch (err) {
       setPendingRestore(null);
       setErrorMessage(
@@ -267,7 +146,7 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
     try {
       const snapshot: RollbackSnapshot = {
         savedAt: new Date().toISOString(),
-        reason: 'Pre-import rollback snapshot',
+        reason: `Pre-import rollback (${pendingRestore.sourceLabel})`,
         state,
       };
       await saveRollbackSnapshot(snapshot);
@@ -280,7 +159,9 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
       );
 
       setStatusMessage(
-        `Restored workspace from ${pendingRestore.sourceLabel} (exported ${pendingRestore.diff.exportedAt}). Automatic pre-import rollback saved locally.`
+        `Restored backup from ${pendingRestore.sourceLabel} (exported ${pendingRestore.diff.exportedAt
+          .slice(0, 19)
+          .replace('T', ' ')}). Automatic pre-import rollback saved locally.`
       );
       setPendingRestore(null);
     } catch (err) {
@@ -300,192 +181,150 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
     );
   };
 
-  const handleSyncToDriveClick = async () => {
-    if (!driveToken) return;
-    setDriveError(null);
+  const handleClientIdChange = (nextValue: string) => {
+    setGoogleClientId(nextValue);
+    setHasMemorySession(hasActiveDriveMemoryToken(nextValue));
+  };
+
+  const handleClientIdBlur = async () => {
+    await saveGoogleClientId(googleClientId);
+  };
+
+  const handleCopyOrigin = async () => {
+    try {
+      await navigator.clipboard.writeText(currentOrigin);
+      setCopiedOrigin(true);
+      setTimeout(() => setCopiedOrigin(false), 1800);
+    } catch {
+      // Clipboard blocked in restricted frame
+    }
+  };
+
+  const handleRequestDriveExport = () => {
+    setErrorMessage(null);
     setStatusMessage(null);
-    const existingSyncFile = driveFiles.find(
-      (f) => f.name === DRIVE_SYNC_FILENAME
-    );
-    if (existingSyncFile) {
-      setConfirmDriveAction({ kind: 'overwrite', file: existingSyncFile });
+    if (driveMeta.fileId) {
+      setConfirmDriveOverwrite(true);
       return;
     }
-
-    setIsSyncingDrive(true);
-    try {
-      const bundle = await createPortableBackupBundle(state);
-      const jsonContent = JSON.stringify(bundle, null, 2);
-      const created = await createDriveSyncFile(
-        driveToken,
-        DRIVE_SYNC_FILENAME,
-        jsonContent
-      );
-      setStatusMessage(
-        `Created "${created.name}" in Google Drive with SHA-256 checksum.`
-      );
-      await refreshDriveFiles(driveToken);
-    } catch (err) {
-      if (err instanceof DriveAuthError) {
-        setDriveToken(null);
-        setNeedsAuth(true);
-        setAuthNotice(err.message);
-      } else {
-        setDriveError(
-          err instanceof Error ? err.message : 'Failed to sync to Google Drive.'
-        );
-      }
-    } finally {
-      setIsSyncingDrive(false);
-    }
+    void executeDriveExport('new');
   };
 
-  const handleCreateDriveSnapshot = async () => {
-    if (!driveToken) return;
-    setDriveError(null);
-    setStatusMessage(null);
-    setIsSyncingDrive(true);
-    try {
-      const now = new Date();
-      const stamp = `${now.toISOString().slice(0, 10)}-${String(
-        now.getHours()
-      ).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-      const snapshotName = `xeonium-backup-${stamp}.json`;
-      const bundle = await createPortableBackupBundle(state);
-      const jsonContent = JSON.stringify(bundle, null, 2);
-      const created = await createDriveSyncFile(
-        driveToken,
-        snapshotName,
-        jsonContent
-      );
-      setStatusMessage(`Saved snapshot "${created.name}" to Google Drive.`);
-      await refreshDriveFiles(driveToken);
-    } catch (err) {
-      if (err instanceof DriveAuthError) {
-        setDriveToken(null);
-        setNeedsAuth(true);
-        setAuthNotice(err.message);
-      } else {
-        setDriveError(
-          err instanceof Error ? err.message : 'Failed to create snapshot in Google Drive.'
-        );
-      }
-    } finally {
-      setIsSyncingDrive(false);
-    }
-  };
-
-  const handleConfirmDriveModal = async () => {
-    if (!confirmDriveAction || !driveToken) return;
-    const action = confirmDriveAction;
-    setConfirmDriveAction(null);
-    setDriveError(null);
-    setStatusMessage(null);
-
-    if (action.kind === 'overwrite') {
-      setIsSyncingDrive(true);
-      try {
-        const bundle = await createPortableBackupBundle(state);
-        const jsonContent = JSON.stringify(bundle, null, 2);
-        const updated = await updateDriveSyncFile(
-          driveToken,
-          action.file.id,
-          jsonContent
-        );
-        setStatusMessage(
-          `Updated "${updated.name}" in Google Drive (${new Date(
-            updated.modifiedTime
-          ).toLocaleString()}).`
-        );
-        await refreshDriveFiles(driveToken);
-      } catch (err) {
-        if (err instanceof DriveAuthError) {
-          setDriveToken(null);
-          setNeedsAuth(true);
-          setAuthNotice(err.message);
-        } else {
-          setDriveError(
-            err instanceof Error
-              ? err.message
-              : 'Failed to update file in Google Drive.'
-          );
-        }
-      } finally {
-        setIsSyncingDrive(false);
-      }
-    } else {
-      setDriveBusyFileId(action.file.id);
-      try {
-        await deleteDriveFile(driveToken, action.file.id);
-        setStatusMessage(`Deleted "${action.file.name}" from Google Drive.`);
-        await refreshDriveFiles(driveToken);
-      } catch (err) {
-        if (err instanceof DriveAuthError) {
-          setDriveToken(null);
-          setNeedsAuth(true);
-          setAuthNotice(err.message);
-        } else {
-          setDriveError(
-            err instanceof Error
-              ? err.message
-              : 'Failed to delete file from Google Drive.'
-          );
-        }
-      } finally {
-        setDriveBusyFileId(null);
-      }
-    }
-  };
-
-  const handlePullFromDrive = async (file: DriveSyncFile) => {
-    if (!driveToken) return;
-    setDriveBusyFileId(file.id);
-    setDriveError(null);
+  const executeDriveExport = async (mode: 'overwrite' | 'new') => {
+    setConfirmDriveOverwrite(false);
     setErrorMessage(null);
+    setStatusMessage(null);
+    setDriveBusy('export');
     try {
-      const rawText = await downloadDriveFileText(driveToken, file.id);
-      await inspectBackupText(rawText, `Google Drive (${file.name})`);
+      await saveGoogleClientId(googleClientId);
+      const bundle = await createPortableBackupBundle(state);
+      const fileName =
+        mode === 'overwrite'
+          ? driveMeta.fileName || DEFAULT_DRIVE_BACKUP_FILENAME
+          : mode === 'new' && driveMeta.fileId
+          ? `ExecutionOS-Backup-${new Date().toISOString().slice(0, 10)}.json`
+          : DEFAULT_DRIVE_BACKUP_FILENAME;
+
+      const result = await uploadBackupToGoogleDrive(googleClientId, bundle, {
+        existingFileId: mode === 'overwrite' ? driveMeta.fileId : null,
+        fileName,
+      });
+
+      const nextMeta: DriveSyncMeta = {
+        lastSyncedAt: result.syncedAt,
+        fileId: result.fileId,
+        fileName: result.fileName,
+      };
+      await saveDriveSyncMeta(nextMeta);
+      setDriveMeta(nextMeta);
+      setHasMemorySession(hasActiveDriveMemoryToken(googleClientId));
+      setStatusMessage(
+        `Exported verified backup "${result.fileName}" directly to your Google Drive.`
+      );
     } catch (err) {
-      if (err instanceof DriveAuthError) {
-        setDriveToken(null);
-        setNeedsAuth(true);
-        setAuthNotice(err.message);
-      } else {
-        setDriveError(
-          err instanceof Error
-            ? err.message
-            : 'Failed to download backup from Google Drive.'
-        );
-      }
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Google Drive export failed.'
+      );
     } finally {
-      setDriveBusyFileId(null);
+      setDriveBusy(null);
     }
   };
 
-  const primarySyncFile = driveFiles.find(
-    (f) => f.name === DRIVE_SYNC_FILENAME
-  );
+  const handleListDriveBackups = async () => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setConfirmDriveOverwrite(false);
+    setDriveBusy('list');
+    try {
+      await saveGoogleClientId(googleClientId);
+      const files = await listAppDriveBackups(googleClientId);
+      setDriveFiles(files);
+      setHasMemorySession(hasActiveDriveMemoryToken(googleClientId));
+      if (files.length === 0) {
+        setStatusMessage(
+          'No Meridian backup files found in your Google Drive yet. Export a backup first.'
+        );
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Could not list Google Drive backups.'
+      );
+    } finally {
+      setDriveBusy(null);
+    }
+  };
+
+  const handleSelectDriveFile = async (entry: DriveBackupFileEntry) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setDriveBusy('download');
+    try {
+      const rawText = await downloadDriveBackupText(googleClientId, entry.id);
+      await inspectBackupText(rawText, `Google Drive (${entry.name})`);
+      const nextMeta: DriveSyncMeta = {
+        lastSyncedAt: entry.modifiedTime,
+        fileId: entry.id,
+        fileName: entry.name,
+      };
+      await saveDriveSyncMeta(nextMeta);
+      setDriveMeta(nextMeta);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Failed to download Google Drive backup.'
+      );
+    } finally {
+      setDriveBusy(null);
+    }
+  };
+
+  const handleDisconnectDrive = () => {
+    clearGoogleDriveMemorySession();
+    setHasMemorySession(false);
+    setDriveFiles(null);
+    setConfirmDriveOverwrite(false);
+    setStatusMessage('Cleared in-memory Google Drive access token.');
+  };
 
   return (
-    <div className="h-full overflow-y-auto bg-slate-50/50 dark:bg-[#121214]">
-      <div className="max-w-4xl mx-auto px-6 py-6 space-y-6">
+    <div className="h-full overflow-y-auto bg-slate-50/50">
+      <div className="max-w-5xl mx-auto px-6 py-6 space-y-6">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-zinc-100">
+          <h2 className="text-lg font-semibold text-slate-900">
             Backup &amp; Google Drive Sync
           </h2>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
-            Your workspace stays local-first in IndexedDB. Export verified{' '}
-            <code className="font-mono">.json</code> backups on your device or connect
-            Google Drive to sync and restore across devices with your permission.
+          <p className="text-xs text-slate-500 mt-1">
+            100% local-first workspace stored in IndexedDB. Network traffic stays dormant
+            until you click a Google Drive action — zero Firebase, zero backend server,
+            and identical SHA-256 + Zod verification on every restore.
           </p>
         </div>
 
         {statusMessage && (
           <div
             role="status"
-            className="flex items-start gap-2.5 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 text-xs text-emerald-900 dark:text-emerald-200"
+            className="flex items-start gap-2.5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"
           >
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
             <span>{statusMessage}</span>
           </div>
         )}
@@ -493,26 +332,26 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
         {errorMessage && (
           <div
             role="alert"
-            className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-900 dark:text-rose-200 font-mono whitespace-pre-wrap"
+            className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 font-mono whitespace-pre-wrap"
           >
             {errorMessage}
           </div>
         )}
 
-        {/* Restore Summary / Diff Preview Card (used identically for Local File & Google Drive restores) */}
+        {/* Restore Summary / Diff Preview Card (Shared by Local & Google Drive Imports) */}
         {pendingRestore && (
           <section
             data-testid="backup-restore-diff"
-            className="bg-white dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-200 rounded-xl p-5 space-y-4"
+            className="bg-white border-2 border-slate-900 rounded-xl p-5 space-y-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                <h3 className="text-sm font-semibold text-slate-900">
                   Verified Restore Preview · {pendingRestore.sourceLabel}
                 </h3>
               </div>
-              <span className="text-xs font-mono text-slate-500 dark:text-zinc-400">
+              <span className="text-xs font-mono text-slate-500">
                 SHA-256 valid · Exported{' '}
                 {pendingRestore.diff.exportedAt.slice(0, 19).replace('T', ' ')}
               </span>
@@ -532,24 +371,24 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
               ).map(([label, counts]) => (
                 <div
                   key={label}
-                  className="p-2.5 rounded-lg bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800"
+                  className="p-2.5 rounded-lg bg-slate-50 border border-slate-200"
                 >
-                  <div className="text-slate-500 dark:text-zinc-400">{label}</div>
-                  <div className="font-mono tabular-nums text-slate-900 dark:text-zinc-100 font-semibold mt-0.5">
+                  <div className="text-slate-500">{label}</div>
+                  <div className="font-mono tabular-nums text-slate-900 font-semibold mt-0.5">
                     {counts.current} → {counts.incoming}
                   </div>
                 </div>
               ))}
-              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800">
-                <div className="text-slate-500 dark:text-zinc-400">Sanitized Images</div>
-                <div className="font-mono tabular-nums text-slate-900 dark:text-zinc-100 font-semibold mt-0.5">
+              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                <div className="text-slate-500">Sanitized Images</div>
+                <div className="font-mono tabular-nums text-slate-900 font-semibold mt-0.5">
                   {pendingRestore.diff.imagesIncoming} WebP
                 </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-zinc-800">
-              <span className="text-xs text-slate-600 dark:text-zinc-400">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
+              <span className="text-xs text-slate-600">
                 An automatic pre-import rollback snapshot will be saved to IndexedDB
                 before replacing current state.
               </span>
@@ -557,14 +396,14 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setPendingRestore(null)}
-                  className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-lg"
+                  className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirmRestore}
-                  className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 rounded-lg"
+                  className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
                 >
                   Restore Atomically
                 </button>
@@ -573,414 +412,53 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
           </section>
         )}
 
-        {/* Google Drive Sync Card */}
-        <section className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-zinc-800 flex items-center justify-center shrink-0">
-                <Cloud className="w-4 h-4 text-slate-700 dark:text-zinc-200" />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          {/* Column 1: Local File Backup (100% Offline) */}
+          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-5">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Local File Backup (100% Offline)
+              </h3>
+              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                Download or restore self-contained{' '}
+                <code className="font-mono">execution-os-backup-YYYY-MM-DD.json</code>{' '}
+                bundles with <code className="font-mono">sha256Checksum</code>, strict
+                Zod validation, and WebP-sanitized cover media.
+              </p>
+            </div>
+
+            <dl className="grid grid-cols-4 gap-2 text-xs py-3 border-y border-slate-100">
+              <div>
+                <dt className="text-slate-500">Goals</dt>
+                <dd className="font-mono tabular-nums font-semibold text-slate-900 mt-0.5">
+                  {state.goals.length}
+                </dd>
               </div>
               <div>
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                  Google Drive Sync
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  {needsAuth
-                    ? 'Connect your Google account to save and restore app-managed Drive backups.'
-                    : `Connected as ${driveUser?.email ?? driveUser?.displayName ?? 'Google Account'}`}
-                </p>
+                <dt className="text-slate-500">Tasks</dt>
+                <dd className="font-mono tabular-nums font-semibold text-slate-900 mt-0.5">
+                  {state.tasks.length}
+                </dd>
               </div>
-            </div>
-
-            {!needsAuth && driveToken && (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={isLoadingFiles}
-                  onClick={() => void refreshDriveFiles(driveToken)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-zinc-200 bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 rounded-lg transition-colors disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${isLoadingFiles ? 'animate-spin' : ''}`}
-                  />
-                  Refresh
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleGoogleSignOut()}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg transition-colors"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  Sign out
-                </button>
+              <div>
+                <dt className="text-slate-500">Blocks</dt>
+                <dd className="font-mono tabular-nums font-semibold text-slate-900 mt-0.5">
+                  {state.blocks.length}
+                </dd>
               </div>
-            )}
-          </div>
-
-          {authNotice && !unauthorizedDomain && (
-            <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-xs text-amber-900 dark:text-amber-200">
-              {authNotice}
-            </div>
-          )}
-
-          {unauthorizedDomain && (
-            <div
-              role="alert"
-              className="p-5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 space-y-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <h4 className="text-xs font-semibold text-amber-950 dark:text-amber-100">
-                      One-Time Setup: Authorize domain in Firebase Console
-                    </h4>
-                    <p className="text-xs text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
-                      Google OAuth requires this domain to be authorized in project{' '}
-                      <code className="font-mono font-semibold px-1 py-0.5 bg-amber-100 dark:bg-amber-900/60 rounded">
-                        {unauthorizedDomain.projectId}
-                      </code>
-                      . (The previous Error 400 <code className="font-mono">origin_mismatch</code> is now fixed by using your project's authorized Firebase Auth handler; only this 10-second domain approval remains).
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setUnauthorizedDomain(null)}
-                  aria-label="Dismiss guide"
-                  className="p-1 text-amber-700/60 hover:text-amber-950 dark:text-amber-400/60 dark:hover:text-amber-100 rounded"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+              <div>
+                <dt className="text-slate-500">Notes</dt>
+                <dd className="font-mono tabular-nums font-semibold text-slate-900 mt-0.5">
+                  {state.notes.length}
+                </dd>
               </div>
+            </dl>
 
-              <div className="space-y-2.5 pt-1 pl-8">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-medium text-amber-950 dark:text-amber-200">
-                    1. Copy your host domain:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyText(unauthorizedDomain.domain)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700 text-slate-800 dark:text-zinc-200 rounded-lg shadow-xs hover:bg-amber-50 dark:hover:bg-zinc-800 transition-colors"
-                  >
-                    {domainCopied === unauthorizedDomain.domain ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span className="text-emerald-700 dark:text-emerald-300">Copied domain!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5 text-slate-500" />
-                        <span>{unauthorizedDomain.domain}</span>
-                      </>
-                    )}
-                  </button>
-                  {unauthorizedDomain.domain.includes('.run.app') && (
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyText('run.app')}
-                      className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-mono bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700 text-slate-700 dark:text-zinc-300 rounded-lg shadow-xs hover:bg-amber-50 dark:hover:bg-zinc-800 transition-colors"
-                    >
-                      {domainCopied === 'run.app' ? (
-                        <>
-                          <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                          <span className="text-emerald-700 dark:text-emerald-300">Copied run.app</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3 text-slate-400" />
-                          <span>or apex: run.app</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <span className="text-xs font-medium text-amber-950 dark:text-amber-200">
-                    2. Add it to Authorized domains:
-                  </span>
-                  <a
-                    href={unauthorizedDomain.firebaseSettingsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-amber-900 text-white dark:bg-amber-400 dark:text-amber-950 rounded-lg hover:opacity-90 transition-opacity"
-                  >
-                    Open Firebase Auth Settings
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                  <span className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
-                    (Authentication &rarr; Settings &rarr; Authorized domains &rarr; Add domain)
-                  </span>
-                </div>
-
-                <div className="pt-2 flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={isLoggingIn}
-                    onClick={() => void handleGoogleSignIn()}
-                    className="inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-medium bg-white dark:bg-zinc-900 border border-amber-400 dark:border-amber-600 text-amber-950 dark:text-amber-100 hover:bg-amber-100/60 dark:hover:bg-zinc-800 rounded-lg transition-colors"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isLoggingIn ? 'animate-spin' : ''}`} />
-                    {isLoggingIn ? 'Retrying sign-in...' : 'I added the domain, Try Sign-In Again'}
-                  </button>
-                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Offline export (.json) remains 100% functional without Google sign-in.
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {driveError && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-900 dark:text-rose-200"
-            >
-              <span>{driveError}</span>
-              {driveToken && (
-                <button
-                  type="button"
-                  onClick={() => void refreshDriveFiles(driveToken)}
-                  className="px-2.5 py-1 text-xs font-medium bg-white dark:bg-zinc-900 border border-rose-300 dark:border-rose-800 rounded-md hover:bg-rose-100 dark:hover:bg-rose-900/40"
-                >
-                  Retry
-                </button>
-              )}
-            </div>
-          )}
-
-          {isCheckingAuth ? (
-            <div className="h-24 rounded-lg bg-slate-100 dark:bg-zinc-800/70 animate-pulse" />
-          ) : needsAuth ? (
-            <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/60 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1 max-w-lg">
-                <p className="text-xs font-medium text-slate-800 dark:text-zinc-200">
-                  Sync your Xeonium workspace with Google Drive
-                </p>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
-                  Signing in lets Xeonium create, update, and read only the sync and
-                  backup files it manages in your Google Drive (<code className="font-mono">{DRIVE_SYNC_FILENAME}</code>).
-                  Your local workspace remains stored offline in IndexedDB.
-                </p>
-              </div>
-
-              <div className="flex flex-col items-end gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={isLoggingIn}
-                  onClick={() => void handleGoogleSignIn()}
-                  className="inline-flex items-center justify-center gap-3 px-4 py-2.5 bg-white dark:bg-zinc-900 text-[#1f1f1f] dark:text-zinc-100 border border-[#747775] dark:border-zinc-600 rounded-full text-sm font-medium shadow-xs hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap disabled:opacity-60"
-                >
-                  <svg
-                    className="w-[18px] h-[18px] shrink-0"
-                    viewBox="0 0 48 48"
-                    aria-hidden="true"
-                  >
-                    <path
-                      fill="#EA4335"
-                      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                    />
-                    <path
-                      fill="#4285F4"
-                      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                    />
-                  </svg>
-                  <span>{isLoggingIn ? 'Signing in...' : 'Sign in with Google'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const currentDomain =
-                      typeof window !== 'undefined' ? window.location.hostname : 'current domain';
-                    setUnauthorizedDomain({
-                      domain: currentDomain,
-                      projectId: 'gen-lang-client-0634932642',
-                      firebaseSettingsUrl:
-                        'https://console.firebase.google.com/project/gen-lang-client-0634932642/authentication/settings',
-                      gcpCredentialsUrl:
-                        'https://console.cloud.google.com/apis/credentials?project=gen-lang-client-0634932642',
-                    });
-                  }}
-                  className="text-[11px] text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200 underline"
-                >
-                  Domain authorization setup guide
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {/* Primary Sync Actions */}
-              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800">
-                <div className="text-xs text-slate-600 dark:text-zinc-300">
-                  {primarySyncFile ? (
-                    <span>
-                      Cloud sync file{' '}
-                      <code className="font-mono text-slate-900 dark:text-zinc-100">
-                        {primarySyncFile.name}
-                      </code>{' '}
-                      last updated{' '}
-                      <span className="font-mono">
-                        {new Date(primarySyncFile.modifiedTime).toLocaleString()}
-                      </span>
-                    </span>
-                  ) : (
-                    <span>
-                      No primary sync file in Google Drive yet. Push your current
-                      workspace to create{' '}
-                      <code className="font-mono">{DRIVE_SYNC_FILENAME}</code>.
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={isSyncingDrive}
-                    onClick={() => void handleSyncToDriveClick()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 rounded-lg transition-colors disabled:opacity-50"
-                  >
-                    <CloudUpload className="w-3.5 h-3.5" />
-                    {isSyncingDrive
-                      ? 'Syncing...'
-                      : primarySyncFile
-                      ? 'Sync Up (Update Drive)'
-                      : 'Sync Up to Drive'}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isSyncingDrive}
-                    onClick={() => void handleCreateDriveSnapshot()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg transition-colors disabled:opacity-50"
-                  >
-                    Save Snapshot Copy
-                  </button>
-                </div>
-              </div>
-
-              {/* Real Drive Files List */}
-              {isLoadingFiles ? (
-                <div className="space-y-2">
-                  <div className="h-12 rounded-lg bg-slate-100 dark:bg-zinc-800/70 animate-pulse" />
-                  <div className="h-12 rounded-lg bg-slate-100 dark:bg-zinc-800/70 animate-pulse" />
-                </div>
-              ) : driveFiles.length === 0 ? (
-                <div className="text-center py-6 px-4 rounded-xl border border-dashed border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
-                  No Xeonium backup files found in Google Drive yet. Click{' '}
-                  <strong>Sync Up to Drive</strong> to upload your first cloud backup.
-                </div>
-              ) : (
-                <div className="border border-slate-200 dark:border-zinc-800 rounded-xl divide-y divide-slate-200 dark:divide-zinc-800 overflow-hidden">
-                  {driveFiles.map((file) => {
-                    const busy = driveBusyFileId === file.id;
-                    const sizeKb = file.size
-                      ? `${Math.max(1, Math.round(Number(file.size) / 1024))} KB`
-                      : null;
-                    return (
-                      <div
-                        key={file.id}
-                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-white dark:bg-zinc-900/60"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium font-mono text-slate-900 dark:text-zinc-100 truncate">
-                            {file.name}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                            Modified {new Date(file.modifiedTime).toLocaleString()}
-                            {sizeKb ? ` · ${sizeKb}` : ''}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handlePullFromDrive(file)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-zinc-100 bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 rounded-lg transition-colors disabled:opacity-50"
-                          >
-                            <CloudDownload className="w-3.5 h-3.5" />
-                            {busy ? 'Downloading...' : 'Pull & Preview'}
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              setConfirmDriveAction({ kind: 'delete', file })
-                            }
-                            aria-label={`Delete ${file.name} from Google Drive`}
-                            className="p-1.5 text-slate-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg transition-colors disabled:opacity-50"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Export Card */}
-          <section className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl p-5 flex flex-col justify-between gap-5">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                Export Portable Bundle (.json)
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1.5 leading-relaxed">
-                Generates <code className="font-mono">execution-os-backup-YYYY-MM-DD.json</code>{' '}
-                directly in memory with <code className="font-mono">schemaVersion</code>,{' '}
-                <code className="font-mono">sha256Checksum</code>, all goals, nested
-                sub-tasks, routines, holidays, calendar blocks, session logs, notes, and
-                compressed WebP personalization images.
-              </p>
-
-              <dl className="mt-4 grid grid-cols-2 gap-2 text-xs pt-3 border-t border-slate-100 dark:border-zinc-800">
-                <div className="flex justify-between pr-2">
-                  <dt className="text-slate-500 dark:text-zinc-400">Goals</dt>
-                  <dd className="font-mono tabular-nums font-medium text-slate-900 dark:text-zinc-100">
-                    {state.goals.length}
-                  </dd>
-                </div>
-                <div className="flex justify-between pr-2">
-                  <dt className="text-slate-500 dark:text-zinc-400">Tasks</dt>
-                  <dd className="font-mono tabular-nums font-medium text-slate-900 dark:text-zinc-100">
-                    {state.tasks.length}
-                  </dd>
-                </div>
-                <div className="flex justify-between pr-2">
-                  <dt className="text-slate-500 dark:text-zinc-400">Blocks</dt>
-                  <dd className="font-mono tabular-nums font-medium text-slate-900 dark:text-zinc-100">
-                    {state.blocks.length}
-                  </dd>
-                </div>
-                <div className="flex justify-between pr-2">
-                  <dt className="text-slate-500 dark:text-zinc-400">Notes</dt>
-                  <dd className="font-mono tabular-nums font-medium text-slate-900 dark:text-zinc-100">
-                    {state.notes.length}
-                  </dd>
-                </div>
-              </dl>
-            </div>
-
-            <div className="flex flex-wrap gap-2 pt-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={handleLocalDownload}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 rounded-lg transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />
                 Download Backup (.json)
@@ -990,60 +468,12 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
                 <button
                   type="button"
                   onClick={handleRestoreRollback}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-zinc-200 bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 rounded-lg"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Restore Pre-Import Rollback
                 </button>
               )}
-
-              {!confirmReset ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmReset(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 border border-rose-200 dark:border-rose-900/60 rounded-lg"
-                >
-                  Reset Workspace
-                </button>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await onRestoreState(
-                        createEmptyWorkspaceState(),
-                        'Reset workspace to blank'
-                      );
-                      setConfirmReset(false);
-                      setStatusMessage('Workspace cleared to a blank slate.');
-                    }}
-                    className="px-3 py-2 text-xs font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-lg"
-                  >
-                    Confirm Clear All
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReset(false)}
-                    className="px-3 py-2 text-xs font-medium text-slate-700 dark:text-zinc-200 bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 rounded-lg"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* Import Card */}
-          <section className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl p-5 flex flex-col justify-between gap-4">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                Import &amp; Verify Local Backup
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1.5 leading-relaxed">
-                Every imported file passes strict Zod schema checks, recursive
-                anti-prototype-pollution stripping, SHA-256 verification, and offscreen
-                canvas image re-sanitization before touching your workspace.
-              </p>
             </div>
 
             <div
@@ -1057,20 +487,20 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
                 setIsDraggingFile(false);
                 void handleLocalFileSelected(e.dataTransfer.files?.[0]);
               }}
-              className={`border-2 border-dashed rounded-xl p-6 text-center transition-colors ${
+              className={`border-2 border-dashed rounded-xl p-5 text-center transition-colors ${
                 isDraggingFile
-                  ? 'border-blue-600 bg-blue-50/50 dark:bg-blue-950/30'
-                  : 'border-slate-300 dark:border-zinc-700 bg-slate-50/60 dark:bg-zinc-950/60'
+                  ? 'border-blue-600 bg-blue-50/50'
+                  : 'border-slate-300 bg-slate-50/60'
               }`}
             >
-              <FileUp className="w-5 h-5 text-slate-400 dark:text-zinc-500 mx-auto mb-2" />
-              <p className="text-xs font-medium text-slate-700 dark:text-zinc-200">
-                Drag &amp; drop a backup <code className="font-mono">.json</code> file here
+              <FileUp className="w-5 h-5 text-slate-400 mx-auto mb-1.5" />
+              <p className="text-xs font-medium text-slate-700">
+                Drag &amp; drop a local backup <code className="font-mono">.json</code> file
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                Saves an automatic rollback snapshot in IndexedDB before restoring
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Verified before touching your workspace · auto-saves rollback snapshot
               </p>
-              <label className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-slate-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-slate-300 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer">
+              <label className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
                 Choose Local Backup File
                 <input
@@ -1085,92 +515,242 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
               </label>
             </div>
           </section>
-        </div>
-      </div>
 
-      {/* Explicit Confirmation Modal for Drive Overwrite / Delete */}
-      {confirmDriveAction && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="drive-confirm-title"
-          className="fixed inset-0 z-50 bg-slate-900/40 dark:bg-black/70 flex items-center justify-center p-4"
-        >
-          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl w-full max-w-md shadow-xl overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-zinc-800">
-              <h3
-                id="drive-confirm-title"
-                className="text-sm font-semibold text-slate-900 dark:text-zinc-100"
-              >
-                {confirmDriveAction.kind === 'overwrite'
-                  ? 'Overwrite Google Drive Sync File?'
-                  : 'Delete File from Google Drive?'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setConfirmDriveAction(null)}
-                aria-label="Close confirmation dialog"
-                className="p-1 text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-3 text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
-              {confirmDriveAction.kind === 'overwrite' ? (
-                <>
-                  <p>
-                    This will replace{' '}
-                    <code className="font-mono text-slate-900 dark:text-zinc-100">
-                      {confirmDriveAction.file.name}
-                    </code>{' '}
-                    in Google Drive (last modified{' '}
-                    {new Date(confirmDriveAction.file.modifiedTime).toLocaleString()})
-                    with your current local workspace:
-                  </p>
-                  <ul className="grid grid-cols-2 gap-1.5 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-lg p-3 font-mono tabular-nums text-[11px]">
-                    <li>{state.goals.length} goals</li>
-                    <li>{state.tasks.length} tasks</li>
-                    <li>{state.blocks.length} blocks</li>
-                    <li>{state.notes.length} notes</li>
-                  </ul>
-                </>
-              ) : (
-                <p>
-                  Are you sure you want to delete{' '}
-                  <code className="font-mono text-slate-900 dark:text-zinc-100">
-                    {confirmDriveAction.file.name}
-                  </code>{' '}
-                  from Google Drive? This action cannot be undone.
+          {/* Column 2: Direct Google Drive Export & Import (Zero Firebase, Zero Backend) */}
+          <section
+            data-testid="google-drive-sync-card"
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Google Drive Sync (Direct · No Firebase)
+                </h3>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Pure client-side OAuth via Google Identity Services using only the
+                  least-privilege <code className="font-mono">drive.file</code> scope.
+                  Cannot see other Drive files; access tokens stay in RAM only.
                 </p>
+              </div>
+              {hasMemorySession && (
+                <button
+                  type="button"
+                  onClick={handleDisconnectDrive}
+                  title="Revoke and clear in-memory access token"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-md whitespace-nowrap shrink-0"
+                >
+                  <LogOut className="w-3 h-3" />
+                  Disconnect
+                </button>
               )}
             </div>
 
-            <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-950/40">
+            {/* Client ID Input (stored locally in IndexedDB, never a secret) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="google-oauth-client-id"
+                  className="text-xs font-medium text-slate-700"
+                >
+                  Google OAuth Web Client ID
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowSetupGuide((v) => !v)}
+                  aria-expanded={showSetupGuide}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-800 whitespace-nowrap"
+                >
+                  <span>Setup guide</span>
+                  {showSetupGuide ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+
+              <input
+                id="google-oauth-client-id"
+                type="text"
+                value={googleClientId}
+                onChange={(e) => handleClientIdChange(e.target.value)}
+                onBlur={() => void handleClientIdBlur()}
+                placeholder="1234567890-xxxx.apps.googleusercontent.com"
+                spellCheck={false}
+                autoComplete="off"
+                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:bg-white focus:border-blue-600"
+              />
+            </div>
+
+            {showSetupGuide && (
+              <div
+                data-testid="drive-setup-guide"
+                className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-2 leading-relaxed"
+              >
+                <p className="font-semibold text-slate-900">
+                  One-time setup (free, no Firebase or server required):
+                </p>
+                <ol className="list-decimal list-inside space-y-1">
+                  <li>
+                    In Google Cloud Console, enable the{' '}
+                    <strong className="text-slate-800">Google Drive API</strong>.
+                  </li>
+                  <li>
+                    Under <strong className="text-slate-800">APIs &amp; Services → Credentials</strong>,
+                    create an <strong className="text-slate-800">OAuth 2.0 Client ID</strong>{' '}
+                    of type <strong className="text-slate-800">Web application</strong>.
+                  </li>
+                  <li>
+                    Add this exact origin under{' '}
+                    <strong className="text-slate-800">Authorized JavaScript origins</strong>,
+                    then paste your Client ID above:
+                  </li>
+                </ol>
+                <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-md px-2.5 py-1.5">
+                  <code className="font-mono text-[11px] text-slate-900 truncate">
+                    {currentOrigin}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyOrigin()}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 rounded whitespace-nowrap shrink-0"
+                  >
+                    {copiedOrigin ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-600" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        Copy origin
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Export / Import Actions */}
+            <div className="flex flex-wrap gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => setConfirmDriveAction(null)}
-                className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-lg"
+                disabled={driveBusy !== null}
+                onClick={handleRequestDriveExport}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
               >
-                Cancel
+                {driveBusy === 'export' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CloudUpload className="w-3.5 h-3.5" />
+                )}
+                Export to Google Drive
               </button>
+
               <button
                 type="button"
-                onClick={() => void handleConfirmDriveModal()}
-                className={`px-4 py-2 text-xs font-medium text-white rounded-lg ${
-                  confirmDriveAction.kind === 'delete'
-                    ? 'bg-rose-600 hover:bg-rose-700'
-                    : 'bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200'
-                }`}
+                disabled={driveBusy !== null}
+                onClick={() => void handleListDriveBackups()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
               >
-                {confirmDriveAction.kind === 'overwrite'
-                  ? 'Overwrite in Drive'
-                  : 'Delete File'}
+                {driveBusy === 'list' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CloudDownload className="w-3.5 h-3.5" />
+                )}
+                Import from Google Drive
               </button>
             </div>
-          </div>
+
+            {/* Explicit Overwrite Confirmation when a previous Drive backup is tracked */}
+            {confirmDriveOverwrite && driveMeta.fileId && (
+              <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-xs space-y-2.5">
+                <p className="text-amber-950 font-medium">
+                  Overwrite existing{' '}
+                  <code className="font-mono">
+                    {driveMeta.fileName || DEFAULT_DRIVE_BACKUP_FILENAME}
+                  </code>{' '}
+                  on Google Drive?
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void executeDriveExport('overwrite')}
+                    className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md whitespace-nowrap"
+                  >
+                    Update Existing File
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void executeDriveExport('new')}
+                    className="px-3 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+                  >
+                    Save as New File
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDriveOverwrite(false)}
+                    className="px-2.5 py-1.5 text-xs text-slate-600 hover:text-slate-900"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Drive File Picker List (after clicking Import from Google Drive) */}
+            {driveFiles && driveFiles.length > 0 && (
+              <div className="border border-slate-200 rounded-lg overflow-hidden">
+                <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-medium text-slate-600 flex items-center justify-between">
+                  <span>Select a Google Drive backup to inspect &amp; verify</span>
+                  <span className="font-mono tabular-nums">{driveFiles.length} found</span>
+                </div>
+                <ul className="divide-y divide-slate-100 max-h-52 overflow-y-auto">
+                  {driveFiles.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="flex items-center justify-between gap-3 px-3 py-2.5 hover:bg-slate-50"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-slate-900 truncate font-mono">
+                          {entry.name}
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                          {new Date(entry.modifiedTime).toLocaleString()}
+                          {entry.sizeBytes ? ` · ${formatFileSize(entry.sizeBytes)}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={driveBusy !== null}
+                        onClick={() => void handleSelectDriveFile(entry)}
+                        className="px-2.5 py-1 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 rounded-md whitespace-nowrap shrink-0"
+                      >
+                        {driveBusy === 'download' ? 'Loading...' : 'Inspect & Restore'}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Last Synced Metadata */}
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+              <span>
+                Target file:{' '}
+                <code className="font-mono text-slate-700">
+                  {driveMeta.fileName || DEFAULT_DRIVE_BACKUP_FILENAME}
+                </code>
+              </span>
+              <span className="font-mono tabular-nums">
+                {driveMeta.lastSyncedAt
+                  ? `Last synced ${new Date(driveMeta.lastSyncedAt).toLocaleString()}`
+                  : 'Not synced yet'}
+              </span>
+            </div>
+          </section>
         </div>
-      )}
+      </div>
     </div>
   );
 };

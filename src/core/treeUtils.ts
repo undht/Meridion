@@ -1,4 +1,3 @@
-import { getTaskDisplayForDate } from './cleanTime';
 import type { Goal, TaskItem } from './types';
 
 export interface ProgressRollup {
@@ -11,28 +10,24 @@ export interface ProgressRollup {
 
 export type FlatTreeRow =
   | {
-      kind: 'section';
-      rowKey: string;
-      title: string;
-      count: number;
-    }
-  | {
       kind: 'goal';
       rowKey: string;
       depth: number;
       goal: Goal;
       progress: ProgressRollup;
       hasChildren: boolean;
+      directChildCount: number;
       isCollapsed: boolean;
     }
   | {
       kind: 'task';
       rowKey: string;
       depth: number;
-      goal: Goal | null;
+      goal: Goal;
       task: TaskItem;
       progress: ProgressRollup;
       hasChildren: boolean;
+      directChildCount: number;
       isCollapsed: boolean;
     };
 
@@ -41,25 +36,19 @@ export type FlatTreeRow =
  */
 export function indexTasksByParent(tasks: TaskItem[]): {
   byGoalRoot: Map<string, TaskItem[]>;
-  standaloneRoots: TaskItem[];
   byParentId: Map<string, TaskItem[]>;
   byId: Map<string, TaskItem>;
 } {
   const byGoalRoot = new Map<string, TaskItem[]>();
-  const standaloneRoots: TaskItem[] = [];
   const byParentId = new Map<string, TaskItem[]>();
   const byId = new Map<string, TaskItem>();
 
   for (const t of tasks) {
     byId.set(t.id, t);
     if (t.parentId === null) {
-      if (t.goalId === null) {
-        standaloneRoots.push(t);
-      } else {
-        const list = byGoalRoot.get(t.goalId) ?? [];
-        list.push(t);
-        byGoalRoot.set(t.goalId, list);
-      }
+      const list = byGoalRoot.get(t.goalId) ?? [];
+      list.push(t);
+      byGoalRoot.set(t.goalId, list);
     } else {
       const list = byParentId.get(t.parentId) ?? [];
       list.push(t);
@@ -67,7 +56,6 @@ export function indexTasksByParent(tasks: TaskItem[]): {
     }
   }
 
-  standaloneRoots.sort((a, b) => a.order - b.order);
   for (const list of byGoalRoot.values()) {
     list.sort((a, b) => a.order - b.order);
   }
@@ -75,7 +63,7 @@ export function indexTasksByParent(tasks: TaskItem[]): {
     list.sort((a, b) => a.order - b.order);
   }
 
-  return { byGoalRoot, standaloneRoots, byParentId, byId };
+  return { byGoalRoot, byParentId, byId };
 }
 
 /**
@@ -85,15 +73,13 @@ export function indexTasksByParent(tasks: TaskItem[]): {
  */
 export function computeAllProgressRollups(
   goals: Goal[],
-  tasks: TaskItem[],
-  referenceDateKey?: string
+  tasks: TaskItem[]
 ): {
   goalRollups: Map<string, ProgressRollup>;
   taskRollups: Map<string, ProgressRollup>;
 } {
   const { byGoalRoot, byParentId, byId } = indexTasksByParent(tasks);
   const taskRollups = new Map<string, ProgressRollup>();
-  const taskAllTimed = new Map<string, boolean>();
   const visiting = new Set<string>();
 
   const computeTask = (taskId: string): ProgressRollup => {
@@ -113,35 +99,21 @@ export function computeAllProgressRollups(
 
     visiting.add(taskId);
     const children = byParentId.get(taskId) ?? [];
-    const resolved = referenceDateKey
-      ? getTaskDisplayForDate(task, referenceDateKey)
-      : {
-          title: task.title,
-          estimatedMinutes: task.estimatedMinutes ?? null,
-          completed: task.completed,
-        };
-    const selfMinutes =
-      typeof resolved.estimatedMinutes === 'number' && resolved.estimatedMinutes > 0
-        ? resolved.estimatedMinutes
-        : 0;
     let rollup: ProgressRollup;
-    let isAllTimed = false;
 
     if (children.length === 0) {
-      isAllTimed = selfMinutes > 0;
       rollup = {
-        completedCount: resolved.completed ? 1 : 0,
+        completedCount: task.completed ? 1 : 0,
         totalCount: 1,
-        completedMinutes: resolved.completed ? selfMinutes : 0,
-        totalMinutes: selfMinutes,
-        percent: resolved.completed ? 100 : 0,
+        completedMinutes: task.completed ? task.estimatedMinutes : 0,
+        totalMinutes: task.estimatedMinutes,
+        percent: task.completed ? 100 : 0,
       };
     } else {
       let completedCount = 0;
       let totalCount = 0;
       let completedMinutes = 0;
       let totalMinutes = 0;
-      let childrenAllTimed = true;
 
       for (const child of children) {
         const cr = computeTask(child.id);
@@ -149,39 +121,25 @@ export function computeAllProgressRollups(
         totalCount += cr.totalCount;
         completedMinutes += cr.completedMinutes;
         totalMinutes += cr.totalMinutes;
-        if (!taskAllTimed.get(child.id)) {
-          childrenAllTimed = false;
-        }
       }
 
-      const effectiveTotalMinutes = totalMinutes > 0 ? totalMinutes : selfMinutes;
-      const effectiveCompletedMinutes =
-        totalMinutes > 0
-          ? completedMinutes
-          : selfMinutes > 0 && totalCount > 0
-          ? Math.round((selfMinutes * completedCount) / totalCount)
-          : 0;
-
       const percent =
-        childrenAllTimed && totalMinutes > 0
+        totalMinutes > 0
           ? Math.round((completedMinutes / totalMinutes) * 100)
           : totalCount > 0
           ? Math.round((completedCount / totalCount) * 100)
           : 0;
 
-      isAllTimed = (childrenAllTimed && totalMinutes > 0) || selfMinutes > 0;
-
       rollup = {
         completedCount,
         totalCount,
-        completedMinutes: effectiveCompletedMinutes,
-        totalMinutes: effectiveTotalMinutes,
+        completedMinutes,
+        totalMinutes,
         percent,
       };
     }
 
     visiting.delete(taskId);
-    taskAllTimed.set(taskId, isAllTimed);
     taskRollups.set(taskId, rollup);
     return rollup;
   };
@@ -197,7 +155,6 @@ export function computeAllProgressRollups(
     let totalCount = 0;
     let completedMinutes = 0;
     let totalMinutes = 0;
-    let rootsAllTimed = roots.length > 0;
 
     for (const r of roots) {
       const rr = computeTask(r.id);
@@ -205,25 +162,10 @@ export function computeAllProgressRollups(
       totalCount += rr.totalCount;
       completedMinutes += rr.completedMinutes;
       totalMinutes += rr.totalMinutes;
-      if (!taskAllTimed.get(r.id)) {
-        rootsAllTimed = false;
-      }
     }
 
-    const goalMinutes =
-      typeof goal.estimatedMinutes === 'number' && goal.estimatedMinutes > 0
-        ? goal.estimatedMinutes
-        : 0;
-    const effectiveTotalMinutes = totalMinutes > 0 ? totalMinutes : goalMinutes;
-    const effectiveCompletedMinutes =
-      totalMinutes > 0
-        ? completedMinutes
-        : goalMinutes > 0 && totalCount > 0
-        ? Math.round((goalMinutes * completedCount) / totalCount)
-        : 0;
-
     const percent =
-      rootsAllTimed && totalMinutes > 0
+      totalMinutes > 0
         ? Math.round((completedMinutes / totalMinutes) * 100)
         : totalCount > 0
         ? Math.round((completedCount / totalCount) * 100)
@@ -232,8 +174,8 @@ export function computeAllProgressRollups(
     goalRollups.set(goal.id, {
       completedCount,
       totalCount,
-      completedMinutes: effectiveCompletedMinutes,
-      totalMinutes: effectiveTotalMinutes,
+      completedMinutes,
+      totalMinutes,
       percent,
     });
   }
@@ -248,50 +190,32 @@ export function computeAllProgressRollups(
 export function flattenGoalTree(
   goals: Goal[],
   tasks: TaskItem[],
-  collapsedIds: ReadonlySet<string>,
+  toggleIds: ReadonlySet<string>,
   searchQuery = '',
-  referenceDateKey?: string,
-  options?: { includeStandalone?: boolean }
+  mode: 'collapsed' | 'expanded' = 'collapsed'
 ): FlatTreeRow[] {
-  const includeStandalone = options?.includeStandalone ?? true;
-  const { byGoalRoot, standaloneRoots, byParentId } = indexTasksByParent(tasks);
-  const { goalRollups, taskRollups } = computeAllProgressRollups(
-    goals,
-    tasks,
-    referenceDateKey
-  );
+  const { byGoalRoot, byParentId } = indexTasksByParent(tasks);
+  const { goalRollups, taskRollups } = computeAllProgressRollups(goals, tasks);
   const q = searchQuery.trim().toLowerCase();
 
   // If searching, determine which task/goal IDs match or have matching descendants
   const visibleTaskIds = new Set<string>();
   const visibleGoalIds = new Set<string>();
 
-  const checkTask = (task: TaskItem): boolean => {
-    const children = byParentId.get(task.id) ?? [];
-    let anyChild = false;
-    for (const c of children) {
-      if (checkTask(c)) anyChild = true;
-    }
-    const variantMatches =
-      task.dayVariants != null &&
-      Object.values(task.dayVariants).some(
-        (v) => v?.title && v.title.toLowerCase().includes(q)
-      );
-    const selfMatches =
-      task.title.toLowerCase().includes(q) || variantMatches;
-    if (selfMatches || anyChild) {
-      visibleTaskIds.add(task.id);
-      return true;
-    }
-    return false;
-  };
-
   if (q) {
-    if (includeStandalone) {
-      for (const r of standaloneRoots) {
-        checkTask(r);
+    const checkTask = (task: TaskItem): boolean => {
+      const children = byParentId.get(task.id) ?? [];
+      let anyChild = false;
+      for (const c of children) {
+        if (checkTask(c)) anyChild = true;
       }
-    }
+      const selfMatches = task.title.toLowerCase().includes(q);
+      if (selfMatches || anyChild) {
+        visibleTaskIds.add(task.id);
+        return true;
+      }
+      return false;
+    };
 
     for (const g of goals) {
       if (g.archived) continue;
@@ -311,7 +235,12 @@ export function flattenGoalTree(
   const rows: FlatTreeRow[] = [];
   const visited = new Set<string>();
 
-  const walkTask = (goal: Goal | null, task: TaskItem, depth: number) => {
+  const isNodeCollapsed = (id: string, hasChildren: boolean): boolean => {
+    if (!hasChildren || q) return false;
+    return mode === 'expanded' ? !toggleIds.has(id) : toggleIds.has(id);
+  };
+
+  const walkTask = (goal: Goal, task: TaskItem, depth: number) => {
     if (visited.has(task.id)) return;
     visited.add(task.id);
 
@@ -319,7 +248,7 @@ export function flattenGoalTree(
     const filteredChildren = q
       ? children.filter((c) => visibleTaskIds.has(c.id))
       : children;
-    const isCollapsed = !q && collapsedIds.has(task.id);
+    const isCollapsed = isNodeCollapsed(task.id, children.length > 0);
 
     rows.push({
       kind: 'task',
@@ -331,10 +260,11 @@ export function flattenGoalTree(
         completedCount: 0,
         totalCount: 1,
         completedMinutes: 0,
-        totalMinutes: task.estimatedMinutes ?? 0,
+        totalMinutes: task.estimatedMinutes,
         percent: 0,
       },
       hasChildren: children.length > 0,
+      directChildCount: children.length,
       isCollapsed,
     });
 
@@ -344,24 +274,6 @@ export function flattenGoalTree(
       }
     }
   };
-
-  const visibleStandaloneRoots = includeStandalone
-    ? q
-      ? standaloneRoots.filter((r) => visibleTaskIds.has(r.id))
-      : standaloneRoots
-    : [];
-
-  if (visibleStandaloneRoots.length > 0) {
-    rows.push({
-      kind: 'section',
-      rowKey: 'section:standalone',
-      title: 'Standalone & Routine Tasks',
-      count: visibleStandaloneRoots.length,
-    });
-    for (const rootTask of visibleStandaloneRoots) {
-      walkTask(null, rootTask, 0);
-    }
-  }
 
   for (const goal of goals) {
     if (goal.archived) continue;
@@ -376,7 +288,7 @@ export function flattenGoalTree(
       q && !goalMatchesDirectly
         ? roots.filter((r) => visibleTaskIds.has(r.id))
         : roots;
-    const isCollapsed = !q && collapsedIds.has(goal.id);
+    const isCollapsed = isNodeCollapsed(goal.id, roots.length > 0);
 
     rows.push({
       kind: 'goal',
@@ -391,6 +303,7 @@ export function flattenGoalTree(
         percent: 0,
       },
       hasChildren: roots.length > 0,
+      directChildCount: roots.length,
       isCollapsed,
     });
 

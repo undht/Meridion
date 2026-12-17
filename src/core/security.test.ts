@@ -196,165 +196,81 @@ test('countWords enforces Quit-Tax minimum 10-word threshold accurately', () => 
   );
 });
 
-test('Goals and sub-tasks allow opt-in estimatedMinutes and roll up untimed/mixed trees cleanly', () => {
-  const payload = parseAndValidateAiCommands(
-    JSON.stringify({
-      summary: 'Untimed and opt-in goal breakdown',
-      goals: [
-        {
-          title: 'Untimed Goal',
-          targetDate: '2026-12-30',
-          tasks: [
-            { title: 'Untimed Leaf A' },
-            { title: 'Timed Leaf B', estimatedMinutes: 60 },
-          ],
-        },
-        {
-          title: 'Goal With Direct Time Budget',
-          targetDate: '2026-12-31',
-          estimatedMinutes: 300,
-          tasks: [{ title: 'Untimed Step 1' }, { title: 'Untimed Step 2', completed: true }],
-        },
-      ],
-    })
+test('flattenGoalTree in expanded mode starts collapsed and opens strictly one level at a time', () => {
+  const state = createSeedWorkspaceState(new Date('2026-12-15T09:00:00Z'));
+
+  // Initial state: empty expandedIds => only top-level goals are visible
+  const collapsedRows = flattenGoalTree(state.goals, state.tasks, new Set(), '', 'expanded');
+  assert.equal(collapsedRows.length, state.goals.length);
+  assert.ok(collapsedRows.every((r) => r.kind === 'goal' && r.isCollapsed));
+
+  // Expand only the first goal => only its direct depth-1 tasks appear (no depth 2+)
+  const firstGoalId = state.goals[0].id;
+  const directChildren = state.tasks.filter(
+    (t) => t.goalId === firstGoalId && t.parentId === null
   );
+  assert.ok(directChildren.length > 0);
 
-  const base = createSeedWorkspaceState(new Date('2026-12-15T09:00:00Z'));
-  const diff = buildAiCommandDiff(base, payload);
-  assert.equal(diff.goalsToAdd.length, 2);
-  assert.equal(diff.tasksToAdd.length, 4);
-  assert.equal(diff.tasksToAdd[0].estimatedMinutes, null);
-  assert.equal(diff.tasksToAdd[1].estimatedMinutes, 60);
-  assert.equal(diff.goalsToAdd[1].estimatedMinutes, 300);
-
-  // Mark Untimed Leaf A completed and check mixed sibling progress isn't dropped to 0%
-  const tasksWithCompletion = diff.tasksToAdd.map((t, i) =>
-    i === 0 ? { ...t, completed: true } : t
+  const level1Rows = flattenGoalTree(
+    state.goals,
+    state.tasks,
+    new Set([firstGoalId]),
+    '',
+    'expanded'
   );
-  const { goalRollups } = computeAllProgressRollups(diff.goalsToAdd, tasksWithCompletion);
+  const taskRowsLevel1 = level1Rows.filter((r) => r.kind === 'task');
+  assert.equal(taskRowsLevel1.length, directChildren.length);
+  assert.ok(taskRowsLevel1.every((r) => r.depth === 1));
 
-  const mixedGoalRollup = goalRollups.get(diff.goalsToAdd[0].id)!;
-  assert.equal(mixedGoalRollup.completedCount, 1);
-  assert.equal(mixedGoalRollup.totalCount, 2);
-  assert.equal(mixedGoalRollup.totalMinutes, 60);
-  assert.equal(mixedGoalRollup.percent, 50);
+  // Expand a direct child that itself has nested children => only its direct depth-2 tasks appear
+  const parentWithChildren = directChildren.find((t) =>
+    state.tasks.some((c) => c.parentId === t.id)
+  );
+  assert.ok(parentWithChildren, 'Seed goal should contain a nested parent task');
+  const depth2Expected = state.tasks.filter((c) => c.parentId === parentWithChildren!.id);
+  assert.ok(depth2Expected.length > 0);
 
-  const budgetedGoalRollup = goalRollups.get(diff.goalsToAdd[1].id)!;
-  assert.equal(budgetedGoalRollup.completedCount, 1);
-  assert.equal(budgetedGoalRollup.totalCount, 2);
-  assert.equal(budgetedGoalRollup.totalMinutes, 300);
-  assert.equal(budgetedGoalRollup.percent, 50);
+  const level2Rows = flattenGoalTree(
+    state.goals,
+    state.tasks,
+    new Set([firstGoalId, parentWithChildren!.id]),
+    '',
+    'expanded'
+  );
+  const taskRowsLevel2 = level2Rows.filter((r) => r.kind === 'task');
+  assert.equal(taskRowsLevel2.length, directChildren.length + depth2Expected.length);
+  assert.ok(taskRowsLevel2.every((r) => r.depth <= 2));
+
+  // Search query still reveals deeply nested matches even when expandedIds is empty
+  const deepestTask = state.tasks.find((t) =>
+    state.tasks.some((p) => p.id === t.parentId && p.parentId !== null)
+  );
+  assert.ok(deepestTask, 'Seed data should have a depth 3+ task');
+  const searchRows = flattenGoalTree(
+    state.goals,
+    state.tasks,
+    new Set(),
+    deepestTask!.title.slice(0, 12),
+    'expanded'
+  );
+  assert.ok(
+    searchRows.some((r) => r.kind === 'task' && r.task.id === deepestTask!.id),
+    'Search should auto-reveal deeply nested matching task'
+  );
 });
 
-test('Standalone and daily-varying routine tasks validate, flatten, and track per-date completion', () => {
-  const payload = parseAndValidateAiCommands(
-    JSON.stringify({
-      summary: 'Add standalone and routine tasks',
-      tasks: [
-        {
-          title: 'Send tax receipt',
-          dueDate: '2026-12-14',
-        },
-        {
-          title: 'Workout Routine',
-          taskKind: 'routine',
-          recurrenceDays: [1, 3, 5],
-          estimatedMinutes: 45,
-          dayVariants: {
-            '1': { title: 'Upper Body Strength', estimatedMinutes: 60 },
-            '3': { title: 'Zone 2 Run', estimatedMinutes: 35 },
-          },
-        },
-      ],
-    })
+test('validateGoogleClientId accepts valid Web OAuth Client IDs and rejects invalid values', async () => {
+  const { validateGoogleClientId } = await import('./googleDrive');
+  assert.equal(
+    validateGoogleClientId('  123456789012-abcDEF_99.apps.googleusercontent.com  '),
+    '123456789012-abcDEF_99.apps.googleusercontent.com'
   );
-
-  const base = createSeedWorkspaceState(new Date('2026-12-15T09:00:00Z'));
-  const diff = buildAiCommandDiff(base, payload);
-  assert.equal(diff.tasksToAdd.length, 2);
-  assert.equal(diff.tasksToAdd[0].goalId, null);
-  assert.equal(diff.tasksToAdd[0].taskKind, 'once');
-  assert.equal(diff.tasksToAdd[1].goalId, null);
-  assert.equal(diff.tasksToAdd[1].taskKind, 'routine');
-
-  // Mark Monday (2026-12-14) done on the routine task, leaving Wednesday (2026-12-16) open
-  const tasks = diff.tasksToAdd.map((t) =>
-    t.taskKind === 'routine' ? { ...t, completedDates: ['2026-12-14'] } : t
+  assert.throws(() => validateGoogleClientId(''), /Enter your Google Cloud/);
+  assert.throws(() => validateGoogleClientId('not-a-valid-client-id'), /Invalid Google OAuth/);
+  assert.throws(
+    () => validateGoogleClientId('https://evil.example/apps.googleusercontent.com'),
+    /Invalid Google OAuth/
   );
-
-  const monRows = flattenGoalTree([], tasks, new Set(), 'Upper', '2026-12-14');
-  assert.equal(monRows[0]?.kind, 'section');
-  assert.equal(monRows[1]?.kind, 'task');
-  if (monRows[1]?.kind === 'task') {
-    assert.equal(monRows[1].goal, null);
-    assert.equal(monRows[1].progress.completedCount, 1);
-    assert.equal(monRows[1].progress.totalMinutes, 60);
-  }
-
-  const wedRows = flattenGoalTree([], tasks, new Set(), 'Zone 2', '2026-12-16');
-  assert.equal(wedRows.length, 2);
-  if (wedRows[1]?.kind === 'task') {
-    assert.equal(wedRows[1].progress.completedCount, 0);
-    assert.equal(wedRows[1].progress.totalMinutes, 35);
-  }
-});
-
-test('Goals-only flatten excludes standalone tasks and keeps nested items collapsed until expanded', () => {
-  const payload = parseAndValidateAiCommands(
-    JSON.stringify({
-      summary: 'Nested goal plus standalone task',
-      goals: [
-        {
-          title: 'Launch Product',
-          targetDate: '2026-12-30',
-          tasks: [
-            {
-              title: 'Phase 1',
-              subtasks: [{ title: 'Sub-step A' }],
-            },
-          ],
-        },
-      ],
-      tasks: [{ title: 'Standalone Errand' }],
-    })
-  );
-
-  const base = createSeedWorkspaceState(new Date('2026-12-15T09:00:00Z'));
-  const diff = buildAiCommandDiff(base, payload);
-  const allIds = new Set([
-    ...diff.goalsToAdd.map((g) => g.id),
-    ...diff.tasksToAdd.map((t) => t.id),
-  ]);
-
-  // All collapsed: only top-level Goal row shown; standalone task excluded
-  const collapsedRows = flattenGoalTree(
-    diff.goalsToAdd,
-    diff.tasksToAdd,
-    allIds,
-    '',
-    '2026-12-15',
-    { includeStandalone: false }
-  );
-  assert.equal(collapsedRows.length, 1);
-  assert.equal(collapsedRows[0].kind, 'goal');
-
-  // Expand only the Goal: Phase 1 appears, while Sub-step A remains collapsed
-  const goalOnlyExpanded = new Set(allIds);
-  goalOnlyExpanded.delete(diff.goalsToAdd[0].id);
-  const goalExpandedRows = flattenGoalTree(
-    diff.goalsToAdd,
-    diff.tasksToAdd,
-    goalOnlyExpanded,
-    '',
-    '2026-12-15',
-    { includeStandalone: false }
-  );
-  assert.equal(goalExpandedRows.length, 2);
-  assert.equal(goalExpandedRows[1].kind, 'task');
-  if (goalExpandedRows[1].kind === 'task') {
-    assert.equal(goalExpandedRows[1].task.title, 'Phase 1');
-    assert.equal(goalExpandedRows[1].isCollapsed, true);
-  }
 });
 
 

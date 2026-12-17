@@ -1,4 +1,4 @@
-import type { RollbackSnapshot, WorkspaceState } from './types';
+import type { DriveSyncMeta, RollbackSnapshot, WorkspaceState } from './types';
 
 const DB_NAME = 'meridian-execution-os-v1';
 const DB_VERSION = 1;
@@ -178,4 +178,36 @@ export async function loadAllMediaRecords(): Promise<StoredMediaRecord[]> {
 export async function deleteMediaBlob(id: string): Promise<void> {
   if (!isIndexedDbAvailable()) return;
   await idbDelete(STORE_MEDIA, id);
+}
+
+export async function saveGoogleClientId(clientId: string): Promise<void> {
+  if (!isIndexedDbAvailable()) return;
+  const trimmed = clientId.trim();
+  if (!trimmed) {
+    await idbDelete(STORE_SETTINGS, 'google_client_id');
+    return;
+  }
+  await idbPut(STORE_SETTINGS, trimmed, 'google_client_id');
+}
+
+export async function loadGoogleClientId(): Promise<string> {
+  const stored = await idbGet<string>(STORE_SETTINGS, 'google_client_id');
+  return typeof stored === 'string' ? stored : '';
+}
+
+export async function saveDriveSyncMeta(meta: DriveSyncMeta): Promise<void> {
+  if (!isIndexedDbAvailable()) return;
+  await idbPut(STORE_SETTINGS, meta, 'drive_sync_meta');
+}
+
+export async function loadDriveSyncMeta(): Promise<DriveSyncMeta> {
+  const stored = await idbGet<DriveSyncMeta>(STORE_SETTINGS, 'drive_sync_meta');
+  if (stored && typeof stored === 'object') {
+    return {
+      lastSyncedAt: typeof stored.lastSyncedAt === 'string' ? stored.lastSyncedAt : null,
+      fileId: typeof stored.fileId === 'string' ? stored.fileId : null,
+      fileName: typeof stored.fileName === 'string' ? stored.fileName : null,
+    };
+  }
+  return { lastSyncedAt: null, fileId: null, fileName: null };
 }

@@ -1,309 +1,418 @@
-import { getApp, getApps, initializeApp } from 'firebase/app';
-import {
-  GoogleAuthProvider,
-  getAuth,
-  onAuthStateChanged,
-  signInWithPopup,
-  type User,
-} from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
+import type { BackupBundle } from './types';
 
-export const SCOPES = [
-  'https://www.googleapis.com/auth/drive.file',
-] as const;
-export const DRIVE_SYNC_FILENAME = 'xeonium-workspace-sync.json';
+export const GOOGLE_DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+export const DEFAULT_DRIVE_BACKUP_FILENAME = 'ExecutionOS-Backup.json';
+const MAX_DRIVE_DOWNLOAD_BYTES = 15 * 1024 * 1024; // 15 MB defensive cap
+const DRIVE_FILE_ID_REGEX = /^[A-Za-z0-9_-]{8,128}$/;
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-const auth = getAuth(app);
-
-const provider = new GoogleAuthProvider();
-for (const scope of SCOPES) {
-  provider.addScope(scope);
-}
-provider.setCustomParameters({
-  prompt: 'select_account',
-});
-
-export interface DriveUser {
-  uid: string;
-  email: string | null;
-  displayName: string | null;
-  photoURL?: string | null;
+interface GisTokenResponse {
+  access_token?: string;
+  expires_in?: number;
+  error?: string;
+  error_description?: string;
 }
 
-export class DriveAuthError extends Error {
-  constructor(message = 'Google Drive session expired. Please sign in again.') {
-    super(message);
-    this.name = 'DriveAuthError';
-  }
+interface GisTokenClient {
+  requestAccessToken: (overrideConfig?: { prompt?: string }) => void;
 }
 
-export class UnauthorizedDomainError extends Error {
-  public domain: string;
-  public projectId: string;
-  public firebaseSettingsUrl: string;
-  public gcpCredentialsUrl: string;
-
-  constructor(domain: string, projectId: string) {
-    super(
-      `Domain "${domain}" is not authorized for Google Sign-In in project "${projectId}".`
-    );
-    this.name = 'UnauthorizedDomainError';
-    this.domain = domain;
-    this.projectId = projectId;
-    this.firebaseSettingsUrl = `https://console.firebase.google.com/project/${projectId}/authentication/settings`;
-    this.gcpCredentialsUrl = `https://console.cloud.google.com/apis/credentials?project=${projectId}`;
-  }
+interface GoogleIdentityGlobal {
+  accounts?: {
+    oauth2?: {
+      initTokenClient: (config: {
+        client_id: string;
+        scope: string;
+        callback: (response: GisTokenResponse) => void;
+        error_callback?: (err: { type?: string; message?: string }) => void;
+      }) => GisTokenClient;
+      revoke?: (token: string, done?: () => void) => void;
+    };
+  };
 }
 
-export interface DriveSyncFile {
+export interface DriveBackupFileEntry {
   id: string;
   name: string;
   modifiedTime: string;
-  size?: string;
-  mimeType?: string;
+  sizeBytes: number | null;
 }
 
-// In-memory OAuth access token and user cache only (never stored in localStorage/sessionStorage)
-let isSigningIn = false;
-let cachedAccessToken: string | null = null;
-let cachedUser: DriveUser | null = null;
+// Keep OAuth access tokens strictly in JS memory — never write tokens to IndexedDB/localStorage.
+let memoryToken: {
+  clientId: string;
+  accessToken: string;
+  expiresAtMs: number;
+} | null = null;
 
-type AuthChangeCallback = (user: DriveUser | null, token: string | null) => void;
-const authChangeListeners = new Set<AuthChangeCallback>();
+let gisLoadPromise: Promise<void> | null = null;
 
-function notifyAuthChange(user: DriveUser | null, token: string | null) {
-  cachedUser = user;
-  cachedAccessToken = token;
-  for (const listener of authChangeListeners) {
-    try {
-      listener(user, token);
-    } catch {
-      // Ignore listener error
-    }
+export function validateGoogleClientId(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error(
+      'Enter your Google Cloud OAuth Web Client ID first (see the Setup guide below).'
+    );
   }
+  if (
+    trimmed.length > 160 ||
+    !/^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/.test(trimmed)
+  ) {
+    throw new Error(
+      'Invalid Google OAuth Client ID format. Expected something ending in ".apps.googleusercontent.com".'
+    );
+  }
+  return trimmed;
 }
 
+/**
+ * Lazily injects Google Identity Services ONLY when the user explicitly triggers
+ * a Google Drive action. Zero external network traffic happens until then.
+ */
+function ensureGisScriptLoaded(): Promise<void> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.reject(new Error('Google Drive sync is only available in a browser.'));
+  }
 
+  const googleGlobal = (window as unknown as { google?: GoogleIdentityGlobal }).google;
+  if (googleGlobal?.accounts?.oauth2?.initTokenClient) {
+    return Promise.resolve();
+  }
 
-export const initDriveAuth = (
-  onAuthSuccess?: (user: DriveUser, token: string) => void,
-  onAuthFailure?: () => void
-) => {
-  const listener: AuthChangeCallback = (user, token) => {
-    if (user && token) {
-      onAuthSuccess?.(user, token);
-    } else {
-      onAuthFailure?.();
+  if (gisLoadPromise) return gisLoadPromise;
+
+  gisLoadPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]'
+    );
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener(
+        'error',
+        () => {
+          gisLoadPromise = null;
+          reject(new Error('Failed to load Google Identity Services script.'));
+        },
+        { once: true }
+      );
+      return;
     }
-  };
-  authChangeListeners.add(listener);
 
-  // Also hook into Firebase auth state changes
-  const unsubscribeFb = onAuthStateChanged(auth, (user: User | null) => {
-    if (user) {
-      if (cachedAccessToken) {
-        cachedUser = {
-          uid: user.uid,
-          email: user.email,
-          displayName: user.displayName,
-          photoURL: user.photoURL,
-        };
-        onAuthSuccess?.(cachedUser, cachedAccessToken);
-      } else if (!isSigningIn) {
-        cachedAccessToken = null;
-        cachedUser = null;
-        onAuthFailure?.();
-      }
-    } else if (!cachedAccessToken) {
-      cachedUser = null;
-      onAuthFailure?.();
-    }
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      gisLoadPromise = null;
+      reject(
+        new Error(
+          'Could not reach accounts.google.com. Check your internet connection and try again.'
+        )
+      );
+    };
+    document.head.appendChild(script);
   });
 
-  return () => {
-    authChangeListeners.delete(listener);
-    unsubscribeFb();
-  };
-};
+  return gisLoadPromise;
+}
 
-export const googleDriveSignIn = async (): Promise<{
-  user: DriveUser;
-  accessToken: string;
-}> => {
-  isSigningIn = true;
-  try {
-    const result = await signInWithPopup(auth, provider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (!credential?.accessToken) {
-      throw new Error('Failed to obtain Google Drive access token from Firebase Auth.');
-    }
-    const user: DriveUser = {
-      uid: result.user.uid,
-      email: result.user.email,
-      displayName: result.user.displayName,
-      photoURL: result.user.photoURL,
-    };
-    notifyAuthChange(user, credential.accessToken);
-    return { user, accessToken: credential.accessToken };
-  } catch (fbErr: any) {
-    const code = fbErr?.code || '';
-    const msg = fbErr?.message || '';
-    if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
-      throw new UnauthorizedDomainError(
-        typeof window !== 'undefined' ? window.location.hostname : 'current domain',
-        firebaseConfig.projectId
-      );
-    }
-    if (code === 'auth/popup-closed-by-user') {
-      throw new Error('Sign-in cancelled (popup closed).');
-    }
-    if (code === 'auth/popup-blocked') {
-      throw new Error('Popup was blocked by your browser. Please allow popups for this site.');
-    }
-    throw fbErr;
-  } finally {
-    isSigningIn = false;
+export async function requestDriveAccessToken(
+  rawClientId: string,
+  forceConsent = false
+): Promise<string> {
+  const clientId = validateGoogleClientId(rawClientId);
+
+  if (
+    !forceConsent &&
+    memoryToken &&
+    memoryToken.clientId === clientId &&
+    Date.now() < memoryToken.expiresAtMs - 60_000
+  ) {
+    return memoryToken.accessToken;
   }
-};
 
-export const getDriveAccessToken = (): string | null => cachedAccessToken;
+  await ensureGisScriptLoaded();
 
-export const clearDriveAccessToken = (): void => {
-  cachedAccessToken = null;
-  cachedUser = null;
-  notifyAuthChange(null, null);
-};
-
-export const googleDriveSignOut = async (): Promise<void> => {
-  clearDriveAccessToken();
-  try {
-    await auth.signOut();
-  } catch {
-    // Ignore signOut errors
+  const oauth2 = (window as unknown as { google?: GoogleIdentityGlobal }).google
+    ?.accounts?.oauth2;
+  if (!oauth2?.initTokenClient) {
+    throw new Error('Google OAuth client failed to initialize.');
   }
-};
 
-async function assertDriveResponse(res: Response, fallbackMsg: string): Promise<Response> {
-  if (res.status === 401) {
-    clearDriveAccessToken();
-    throw new DriveAuthError();
-  }
-  if (!res.ok) {
-    let detail = '';
+  return new Promise<string>((resolve, reject) => {
+    const tokenClient = oauth2.initTokenClient({
+      client_id: clientId,
+      scope: GOOGLE_DRIVE_FILE_SCOPE,
+      callback: (response) => {
+        if (response.error || !response.access_token) {
+          reject(
+            new Error(
+              response.error_description ||
+                response.error ||
+                'Google authorization was not granted.'
+            )
+          );
+          return;
+        }
+        const expiresInSec =
+          typeof response.expires_in === 'number' && response.expires_in > 0
+            ? response.expires_in
+            : 3500;
+        memoryToken = {
+          clientId,
+          accessToken: response.access_token,
+          expiresAtMs: Date.now() + expiresInSec * 1000,
+        };
+        resolve(response.access_token);
+      },
+      error_callback: (err) => {
+        if (err.type === 'popup_closed') {
+          reject(new Error('Google sign-in popup was closed before completion.'));
+          return;
+        }
+        if (err.type === 'popup_failed_to_open') {
+          reject(
+            new Error(
+              'Popup was blocked by your browser. Allow popups for this site and try again.'
+            )
+          );
+          return;
+        }
+        reject(new Error(err.message || 'Google authorization error.'));
+      },
+    });
+
+    tokenClient.requestAccessToken({
+      prompt: forceConsent ? 'consent' : '',
+    });
+  });
+}
+
+export function hasActiveDriveMemoryToken(clientId: string): boolean {
+  return (
+    memoryToken !== null &&
+    memoryToken.clientId === clientId.trim() &&
+    Date.now() < memoryToken.expiresAtMs - 60_000
+  );
+}
+
+export function clearGoogleDriveMemorySession(): void {
+  const tokenToRevoke = memoryToken?.accessToken;
+  memoryToken = null;
+  if (!tokenToRevoke || typeof window === 'undefined') return;
+  const revoke = (window as unknown as { google?: GoogleIdentityGlobal }).google
+    ?.accounts?.oauth2?.revoke;
+  if (typeof revoke === 'function') {
     try {
-      const errJson = (await res.json()) as { error?: { message?: string } };
-      detail = errJson?.error?.message ?? '';
+      revoke(tokenToRevoke, () => {
+        // Token revoked client-side
+      });
     } catch {
-      // Ignore parse failures
+      // Ignore revoke errors offline
     }
-    throw new Error(detail ? `${fallbackMsg}: ${detail}` : `${fallbackMsg} (HTTP ${res.status})`);
+  }
+}
+
+async function driveFetch(
+  url: string,
+  accessToken: string,
+  init: RequestInit = {}
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', `Bearer ${accessToken}`);
+  const res = await fetch(url, {
+    ...init,
+    headers,
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+  });
+  if (res.status === 401) {
+    memoryToken = null;
+    throw new Error(
+      'Google Drive session expired. Click the button again to re-authorize.'
+    );
   }
   return res;
 }
 
-export async function listDriveSyncFiles(accessToken: string): Promise<DriveSyncFile[]> {
-  const params = new URLSearchParams({
-    spaces: 'drive',
-    q: 'trashed = false',
-    orderBy: 'modifiedTime desc',
-    fields: 'files(id,name,modifiedTime,size,mimeType)',
-    pageSize: '25',
-  });
-  const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-  });
-  await assertDriveResponse(res, 'Failed to list Google Drive sync files');
-  const data = (await res.json()) as { files?: DriveSyncFile[] };
-  return (data.files ?? []).filter((f) => f.name.endsWith('.json'));
-}
-
-export async function downloadDriveFileText(
-  accessToken: string,
-  fileId: string
-): Promise<string> {
-  const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
-    {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
-    }
+/**
+ * Lists JSON backup files created/opened by Meridian under the least-privilege
+ * drive.file scope. Cannot access any unrelated user files on Google Drive.
+ */
+export async function listAppDriveBackups(
+  clientId: string
+): Promise<DriveBackupFileEntry[]> {
+  const accessToken = await requestDriveAccessToken(clientId);
+  const query = encodeURIComponent(
+    "mimeType='application/json' and trashed=false"
   );
-  await assertDriveResponse(res, 'Failed to download file from Google Drive');
-  return res.text();
+  const fields = encodeURIComponent('files(id,name,modifiedTime,size)');
+  const url = `https://www.googleapis.com/drive/v3/files?q=${query}&orderBy=modifiedTime%20desc&pageSize=20&fields=${fields}`;
+
+  const res = await driveFetch(url, accessToken);
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(
+      `Google Drive list failed (${res.status}). ${errText.slice(0, 180)}`
+    );
+  }
+
+  const data = (await res.json()) as {
+    files?: Array<{
+      id?: string;
+      name?: string;
+      modifiedTime?: string;
+      size?: string;
+    }>;
+  };
+
+  const files = Array.isArray(data.files) ? data.files : [];
+  return files
+    .filter(
+      (f): f is { id: string; name: string; modifiedTime: string; size?: string } =>
+        typeof f.id === 'string' &&
+        DRIVE_FILE_ID_REGEX.test(f.id) &&
+        typeof f.name === 'string'
+    )
+    .map((f) => ({
+      id: f.id,
+      name: f.name,
+      modifiedTime:
+        typeof f.modifiedTime === 'string' ? f.modifiedTime : new Date().toISOString(),
+      sizeBytes: f.size ? Number.parseInt(f.size, 10) || null : null,
+    }));
 }
 
-export async function createDriveSyncFile(
-  accessToken: string,
-  fileName: string,
+function buildMultipartBody(
+  metadata: Record<string, unknown>,
   jsonContent: string
-): Promise<DriveSyncFile> {
-  const boundary = `xeonium_sync_${Date.now().toString(36)}`;
-  const metadata = JSON.stringify({
-    name: fileName,
-    mimeType: 'application/json',
-  });
-  const body =
-    `--${boundary}\r\n` +
-    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
-    `${metadata}\r\n` +
-    `--${boundary}\r\n` +
-    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
-    `${jsonContent}\r\n` +
-    `--${boundary}--`;
+): { contentType: string; body: string } {
+  const boundary = `meridian_boundary_${Date.now().toString(36)}_${Math.random()
+    .toString(36)
+    .slice(2, 10)}`;
+  const delimiter = `--${boundary}\r\n`;
+  const closeDelimiter = `\r\n--${boundary}--`;
 
-  const res = await fetch(
-    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime,size,mimeType',
-    {
-      method: 'POST',
+  const body =
+    delimiter +
+    'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+    JSON.stringify(metadata) +
+    '\r\n' +
+    delimiter +
+    'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+    jsonContent +
+    closeDelimiter;
+
+  return {
+    contentType: `multipart/related; boundary=${boundary}`,
+    body,
+  };
+}
+
+/**
+ * Uploads or updates ExecutionOS-Backup.json in Google Drive using Drive v3 multipart upload.
+ */
+export async function uploadBackupToGoogleDrive(
+  clientId: string,
+  bundle: BackupBundle,
+  options?: {
+    existingFileId?: string | null;
+    fileName?: string;
+  }
+): Promise<{ fileId: string; fileName: string; syncedAt: string }> {
+  const accessToken = await requestDriveAccessToken(clientId);
+  const fileName = options?.fileName || DEFAULT_DRIVE_BACKUP_FILENAME;
+  const jsonContent = JSON.stringify(bundle, null, 2);
+
+  const validExistingId =
+    options?.existingFileId && DRIVE_FILE_ID_REGEX.test(options.existingFileId)
+      ? options.existingFileId
+      : null;
+
+  const attemptUpload = async (targetFileId: string | null) => {
+    const metadata: Record<string, unknown> = {
+      name: fileName,
+      mimeType: 'application/json',
+      description: 'Meridian Personal Execution OS portable backup bundle (SHA-256 verified)',
+    };
+    const { contentType, body } = buildMultipartBody(metadata, jsonContent);
+
+    const url = targetFileId
+      ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(
+          targetFileId
+        )}?uploadType=multipart&fields=id,name,modifiedTime`
+      : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime';
+
+    return driveFetch(url, accessToken, {
+      method: targetFileId ? 'PATCH' : 'POST',
       headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': `multipart/related; boundary=${boundary}`,
+        'Content-Type': contentType,
       },
       body,
-    }
-  );
-  await assertDriveResponse(res, 'Failed to create Google Drive sync file');
-  return (await res.json()) as DriveSyncFile;
+    });
+  };
+
+  let res = await attemptUpload(validExistingId);
+  // If previously tracked file was deleted in Google Drive, transparently create a new file
+  if (res.status === 404 && validExistingId) {
+    res = await attemptUpload(null);
+  }
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(
+      `Google Drive upload failed (${res.status}). ${errText.slice(0, 180)}`
+    );
+  }
+
+  const uploaded = (await res.json()) as {
+    id?: string;
+    name?: string;
+    modifiedTime?: string;
+  };
+  if (!uploaded.id) {
+    throw new Error('Google Drive returned an incomplete upload response.');
+  }
+
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.name || fileName,
+    syncedAt: uploaded.modifiedTime || new Date().toISOString(),
+  };
 }
 
-export async function updateDriveSyncFile(
-  accessToken: string,
-  fileId: string,
-  jsonContent: string
-): Promise<DriveSyncFile> {
-  const res = await fetch(
-    `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(
-      fileId
-    )}?uploadType=media&fields=id,name,modifiedTime,size,mimeType`,
-    {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json; charset=UTF-8',
-      },
-      body: jsonContent,
-    }
-  );
-  await assertDriveResponse(res, 'Failed to update Google Drive sync file');
-  return (await res.json()) as DriveSyncFile;
-}
-
-export async function deleteDriveFile(
-  accessToken: string,
+/**
+ * Downloads raw backup JSON text from Google Drive so it can pass through the
+ * exact same zero-trust Zod + SHA-256 + <canvas> verification pipeline as local files.
+ */
+export async function downloadDriveBackupText(
+  clientId: string,
   fileId: string
-): Promise<void> {
-  const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`,
-    {
-      method: 'DELETE',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
-    }
-  );
-  await assertDriveResponse(res, 'Failed to delete file from Google Drive');
+): Promise<string> {
+  if (!DRIVE_FILE_ID_REGEX.test(fileId)) {
+    throw new Error('Invalid Google Drive file identifier.');
+  }
+  const accessToken = await requestDriveAccessToken(clientId);
+  const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+    fileId
+  )}?alt=media`;
+
+  const res = await driveFetch(url, accessToken);
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(
+      `Google Drive download failed (${res.status}). ${errText.slice(0, 180)}`
+    );
+  }
+
+  const contentLength = res.headers.get('content-length');
+  if (contentLength && Number.parseInt(contentLength, 10) > MAX_DRIVE_DOWNLOAD_BYTES) {
+    throw new Error('Backup file exceeds the 15 MB safety limit.');
+  }
+
+  const text = await res.text();
+  if (text.length > MAX_DRIVE_DOWNLOAD_BYTES) {
+    throw new Error('Backup file exceeds the 15 MB safety limit.');
+  }
+  return text;
 }

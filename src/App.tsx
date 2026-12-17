@@ -1,19 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
-  CheckSquare,
   Clock,
   FileCode2,
   FolderTree,
   HardDriveDownload,
   Menu,
-  Moon,
   Paintbrush,
   Redo2,
   Search,
   SlidersHorizontal,
   StickyNote,
-  Sun,
   Undo2,
   X,
 } from 'lucide-react';
@@ -27,13 +24,11 @@ import { NotesView } from './components/NotesView';
 import { PersonalizationPanel } from './components/PersonalizationPanel';
 import { QuitTaxModal } from './components/QuitTaxModal';
 import { RoutinesView } from './components/RoutinesView';
-import { TasksView } from './components/TasksView';
 import {
   calculateDayBudget,
   calculateWeekBudget,
   formatDateKey,
   formatDurationCompact,
-  getTaskDisplayForDate,
   getWeekStartKey,
 } from './core/cleanTime';
 import { ACCENT_COLORS } from './core/colors';
@@ -46,10 +41,7 @@ import {
   scheduleWorkspaceSave,
 } from './core/indexedDb';
 import { WorkspaceStateSchema, generateId } from './core/security';
-import {
-  createEmptyWorkspaceState,
-  isUntouchedSeedWorkspace,
-} from './core/seedData';
+import { createSeedWorkspaceState } from './core/seedData';
 import {
   applyAiCommandDiff,
   commitStateChange,
@@ -78,7 +70,7 @@ const RESET_COUNTDOWN_SECONDS = 180; // 3-minute focus-reset breathing countdown
 
 export default function App() {
   const [history, setHistory] = useState<HistoryState>(() =>
-    createInitialHistory(createEmptyWorkspaceState())
+    createInitialHistory(createSeedWorkspaceState())
   );
   const [hydrated, setHydrated] = useState(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('calendar');
@@ -86,26 +78,6 @@ export default function App() {
     formatDateKey(new Date())
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    if (typeof window === 'undefined') return 'dark';
-    try {
-      const saved = window.localStorage.getItem('xeonium-theme');
-      if (saved === 'light' || saved === 'dark') return saved;
-    } catch {
-      // Ignore storage access errors
-    }
-    return 'dark';
-  });
-
-  useEffect(() => {
-    const isDark = theme === 'dark';
-    document.documentElement.classList.toggle('dark', isDark);
-    try {
-      window.localStorage.setItem('xeonium-theme', theme);
-    } catch {
-      // Ignore storage access errors
-    }
-  }, [theme]);
 
   // Modals & Guardrailed Modes
   const [searchOpen, setSearchOpen] = useState(false);
@@ -137,15 +109,6 @@ export default function App() {
       if (saved) {
         const parsed = WorkspaceStateSchema.safeParse(saved);
         if (parsed.success) {
-          if (isUntouchedSeedWorkspace(parsed.data)) {
-            const clean = createEmptyWorkspaceState();
-            await saveWorkspaceStateImmediate(clean);
-            if (active) {
-              setHistory(createInitialHistory(clean));
-              setHydrated(true);
-            }
-            return;
-          }
           setHistory(createInitialHistory(parsed.data));
           if (parsed.data.personalization.coverImageId) {
             const blob = await loadMediaBlob(
@@ -157,8 +120,8 @@ export default function App() {
           return;
         }
       }
-      // First run: persist clean empty workspace to IndexedDB
-      const initial = createEmptyWorkspaceState();
+      // First run: persist initial deterministic seed workspace to IndexedDB
+      const initial = createSeedWorkspaceState();
       await saveWorkspaceStateImmediate(initial);
       if (active) {
         setHistory(createInitialHistory(initial));
@@ -417,16 +380,9 @@ export default function App() {
         ),
         tasks:
           outcome === 'completed' && activeFocusBlock.taskId
-            ? prev.tasks.map((t) => {
-                if (t.id !== activeFocusBlock.taskId) return t;
-                if (t.taskKind === 'routine') {
-                  const existing = t.completedDates ?? [];
-                  return existing.includes(activeFocusBlock.date)
-                    ? t
-                    : { ...t, completedDates: [...existing, activeFocusBlock.date] };
-                }
-                return { ...t, completed: true };
-              })
+            ? prev.tasks.map((t) =>
+                t.id === activeFocusBlock.taskId ? { ...t, completed: true } : t
+              )
             : prev.tasks,
         sessionLogs: [newLog, ...prev.sessionLogs],
       })
@@ -465,13 +421,6 @@ export default function App() {
     }));
   };
 
-  const handleUpdateGoal = (goal: Goal) => {
-    mutate(`Update goal "${goal.title}"`, (prev) => ({
-      ...prev,
-      goals: prev.goals.map((g) => (g.id === goal.id ? goal : g)),
-    }));
-  };
-
   const handleDeleteGoal = (goalId: string) => {
     mutate('Delete goal', (prev) => ({
       ...prev,
@@ -487,29 +436,12 @@ export default function App() {
     }));
   };
 
-  const handleUpdateTask = (task: TaskItem) => {
-    mutate(`Update task "${task.title}"`, (prev) => ({
-      ...prev,
-      tasks: prev.tasks.map((t) => (t.id === task.id ? task : t)),
-    }));
-  };
-
-  const handleToggleTask = (taskId: string, dateKey?: string) => {
-    const targetDate = dateKey ?? selectedDate;
+  const handleToggleTask = (taskId: string) => {
     mutate('Toggle task completion', (prev) => ({
       ...prev,
-      tasks: prev.tasks.map((t) => {
-        if (t.id !== taskId) return t;
-        if (t.taskKind === 'routine') {
-          const existing = t.completedDates ?? [];
-          const hasDate = existing.includes(targetDate);
-          const nextDates = hasDate
-            ? existing.filter((d) => d !== targetDate)
-            : [...existing, targetDate].slice(-365);
-          return { ...t, completedDates: nextDates };
-        }
-        return { ...t, completed: !t.completed };
-      }),
+      tasks: prev.tasks.map((t) =>
+        t.id === taskId ? { ...t, completed: !t.completed } : t
+      ),
     }));
   };
 
@@ -520,29 +452,20 @@ export default function App() {
     }));
   };
 
-  const handleQuickScheduleTask = (
-    task: TaskItem,
-    goal: Goal | null,
-    dateKeyOverride?: string
-  ) => {
-    const targetDate = dateKeyOverride ?? selectedDate;
-    const resolved = getTaskDisplayForDate(task, targetDate);
+  const handleQuickScheduleTask = (task: TaskItem, goal: Goal) => {
     const start = Math.max(state.sleepConfig.wakeMinute, 540);
-    const duration = Math.max(
-      15,
-      Math.min(240, Math.round((resolved.estimatedMinutes ?? 60) / 15) * 15)
-    );
+    const duration = Math.max(15, Math.min(240, Math.round(task.estimatedMinutes / 15) * 15));
     const end = Math.min(1440, start + duration);
     const block: CalendarBlock = {
       id: generateId('blk'),
-      title: resolved.title,
-      date: targetDate,
+      title: task.title,
+      date: selectedDate,
       startMinute: start,
       endMinute: end,
-      goalId: goal?.id ?? null,
+      goalId: goal.id,
       taskId: task.id,
-      color: goal?.color ?? state.personalization.accentColor ?? 'blue',
-      plannedDate: targetDate,
+      color: goal.color,
+      plannedDate: selectedDate,
       plannedStartMinute: start,
       plannedEndMinute: end,
       status: 'planned',
@@ -591,15 +514,6 @@ export default function App() {
       ...prev,
       routines: prev.routines.map((r) =>
         r.id === routineId ? { ...r, enabled: !r.enabled } : r
-      ),
-    }));
-  };
-
-  const handleUpdateRoutine = (routine: RoutineBlock) => {
-    mutate(`Update routine "${routine.label}"`, (prev) => ({
-      ...prev,
-      routines: prev.routines.map((r) =>
-        r.id === routine.id ? routine : r
       ),
     }));
   };
@@ -658,13 +572,8 @@ export default function App() {
     },
     {
       id: 'goals',
-      label: 'Goals',
+      label: 'Goals & Tasks',
       icon: <FolderTree className="w-4 h-4" />,
-    },
-    {
-      id: 'tasks',
-      label: 'Tasks',
-      icon: <CheckSquare className="w-4 h-4" />,
     },
     {
       id: 'notes',
@@ -678,7 +587,7 @@ export default function App() {
     },
     {
       id: 'backup',
-      label: 'Backup & Drive',
+      label: 'Backup & Sync',
       icon: <HardDriveDownload className="w-4 h-4" />,
     },
   ];
@@ -686,16 +595,16 @@ export default function App() {
   const workspaceAccent = ACCENT_COLORS[state.personalization.accentColor];
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-slate-50 text-slate-900 dark:bg-[#121214] dark:text-zinc-100">
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-slate-50 text-slate-900">
       {/* Top Bar: Brand + Live Clean Time Scarcity Meter + Primary Quick Actions */}
-      <header className="h-14 px-4 lg:px-5 bg-white dark:bg-[#18181b] border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-4 shrink-0 z-30">
+      <header className="h-14 px-4 lg:px-5 bg-white border-b border-slate-200 flex items-center justify-between gap-4 shrink-0 z-30">
         {/* Zone 1: Brand + Mobile Menu */}
         <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={() => setMobileNavOpen((v) => !v)}
             aria-label="Toggle navigation menu"
-            className="lg:hidden p-1.5 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-lg"
+            className="lg:hidden p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
           >
             {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -703,10 +612,14 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('calendar')}
-            className="flex items-center text-left whitespace-nowrap shrink-0"
+            className="flex items-center gap-2 text-left whitespace-nowrap shrink-0"
           >
-            <span className="text-base font-bold tracking-tight text-slate-900 dark:text-zinc-100">
-              Xeonium
+            <span
+              aria-hidden="true"
+              className={`w-2.5 h-2.5 rounded-xs ${workspaceAccent.swatch}`}
+            />
+            <span className="text-base font-bold tracking-tight text-slate-900">
+              Meridian
             </span>
           </button>
         </div>
@@ -718,68 +631,54 @@ export default function App() {
           className="flex items-center gap-3 sm:gap-4 text-xs min-w-0"
         >
           <div className="flex items-center gap-1.5 whitespace-nowrap">
-            <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0 hidden sm:inline" />
-            <span className="text-slate-500 dark:text-zinc-400 sm:hidden">Clean</span>
-            <span className="text-slate-500 dark:text-zinc-400 hidden sm:inline">Clean Time Today</span>
+            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0 hidden sm:inline" />
+            <span className="text-slate-500 sm:hidden">Clean</span>
+            <span className="text-slate-500 hidden sm:inline">Clean Time Today</span>
             <strong
               data-testid="clean-time-today"
-              className="font-mono tabular-nums text-xs sm:text-sm font-semibold text-slate-900 dark:text-zinc-100"
+              className="font-mono tabular-nums text-xs sm:text-sm font-semibold text-slate-900"
             >
               {formatDurationCompact(todayBudget.cleanTimeMinutes)}
             </strong>
           </div>
 
-          <span aria-hidden="true" className="text-slate-300 dark:text-zinc-700 hidden md:inline">
+          <span aria-hidden="true" className="text-slate-300 hidden md:inline">
             ·
           </span>
 
           <div className="hidden md:flex items-center gap-1.5 whitespace-nowrap">
-            <span className="text-slate-500 dark:text-zinc-400">This Week</span>
+            <span className="text-slate-500">This Week</span>
             <strong
               data-testid="clean-time-week"
-              className="font-mono tabular-nums text-sm font-semibold text-slate-900 dark:text-zinc-100"
+              className="font-mono tabular-nums text-sm font-semibold text-slate-900"
             >
               {formatDurationCompact(weekBudget.cleanTimeMinutes)}
             </strong>
           </div>
 
           {todayBudget.isHoliday && (
-            <span className="hidden xl:inline text-emerald-700 dark:text-emerald-400 font-medium whitespace-nowrap">
+            <span className="hidden xl:inline text-emerald-700 font-medium whitespace-nowrap">
               · Holiday Active ({todayBudget.holidayLabel})
             </span>
           )}
         </div>
 
-        {/* Zone 3: Search + Theme + Undo/Redo + AI Command Drop */}
+        {/* Zone 3: Search + Undo/Redo + AI Command Drop */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Search workspace (Cmd+K)"
-            className="inline-flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-500 dark:text-zinc-400 bg-slate-50 dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-500 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
           >
             <Search className="w-3.5 h-3.5" />
             <span className="hidden md:inline">Search</span>
-            <kbd className="hidden md:inline font-mono text-[10px] text-slate-400 dark:text-zinc-500">
+            <kbd className="hidden md:inline font-mono text-[10px] text-slate-400">
               ⌘K
             </kbd>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="p-1.5 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg transition-colors"
-          >
-            {theme === 'dark' ? (
-              <Sun className="w-3.5 h-3.5" />
-            ) : (
-              <Moon className="w-3.5 h-3.5" />
-            )}
-          </button>
-
-          <div className="hidden sm:flex items-center border border-slate-200 dark:border-zinc-700 rounded-lg overflow-hidden">
+          <div className="hidden sm:flex items-center border border-slate-200 rounded-lg overflow-hidden">
             <button
               type="button"
               disabled={history.past.length === 0}
@@ -790,7 +689,7 @@ export default function App() {
                   ? `Undo: ${history.past[history.past.length - 1].label}`
                   : 'Nothing to undo'
               }
-              className="p-1.5 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:text-slate-300 dark:disabled:text-zinc-600 transition-colors"
+              className="p-1.5 text-slate-600 hover:bg-slate-100 disabled:text-slate-300 transition-colors"
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
@@ -804,7 +703,7 @@ export default function App() {
                   ? `Redo: ${history.future[0].label}`
                   : 'Nothing to redo'
               }
-              className="p-1.5 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:text-slate-300 dark:disabled:text-zinc-600 border-l border-slate-200 dark:border-zinc-700 transition-colors"
+              className="p-1.5 text-slate-600 hover:bg-slate-100 disabled:text-slate-300 border-l border-slate-200 transition-colors"
             >
               <Redo2 className="w-3.5 h-3.5" />
             </button>
@@ -883,7 +782,7 @@ export default function App() {
             mobileNavOpen
               ? 'fixed inset-y-14 left-0 z-40 flex shadow-xl'
               : 'hidden lg:flex'
-          } flex-col w-60 shrink-0 bg-white dark:bg-[#18181b] border-r border-slate-200 dark:border-zinc-800 justify-between`}
+          } flex-col w-60 shrink-0 bg-white border-r border-slate-200 justify-between`}
         >
           <div className="p-3 space-y-1 overflow-y-auto">
             <nav className="space-y-0.5">
@@ -900,8 +799,8 @@ export default function App() {
                     aria-current={active ? 'page' : undefined}
                     className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-slate-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                        : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100'
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
                     }`}
                   >
                     {item.icon}
@@ -912,32 +811,32 @@ export default function App() {
             </nav>
 
             {/* Clean Time Breakdown Formula Summary */}
-            <div className="mt-5 pt-4 border-t border-slate-200 dark:border-zinc-800 px-3 space-y-2">
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+            <div className="mt-5 pt-4 border-t border-slate-200 px-3 space-y-2">
+              <div className="text-[11px] font-semibold text-slate-500">
                 Today&apos;s Budget
               </div>
               <dl className="space-y-1 text-xs">
                 <div className="flex justify-between">
-                  <dt className="text-slate-500 dark:text-zinc-400">Waking</dt>
-                  <dd className="font-mono tabular-nums text-slate-800 dark:text-zinc-200">
+                  <dt className="text-slate-500">Waking</dt>
+                  <dd className="font-mono tabular-nums text-slate-800">
                     {formatDurationCompact(todayBudget.wakingMinutes)}
                   </dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-slate-500 dark:text-zinc-400">Routines</dt>
-                  <dd className="font-mono tabular-nums text-slate-600 dark:text-zinc-400">
+                  <dt className="text-slate-500">Routines</dt>
+                  <dd className="font-mono tabular-nums text-slate-600">
                     -{formatDurationCompact(todayBudget.routineMinutes)}
                   </dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-slate-500 dark:text-zinc-400">Goal Blocks</dt>
-                  <dd className="font-mono tabular-nums text-slate-800 dark:text-zinc-200">
+                  <dt className="text-slate-500">Goal Blocks</dt>
+                  <dd className="font-mono tabular-nums text-slate-800">
                     -{formatDurationCompact(todayBudget.scheduledGoalMinutes)}
                   </dd>
                 </div>
-                <div className="flex justify-between pt-1.5 border-t border-slate-200 dark:border-zinc-800 font-semibold">
-                  <dt className="text-slate-900 dark:text-zinc-100">Clean Time</dt>
-                  <dd className="font-mono tabular-nums text-slate-900 dark:text-zinc-100">
+                <div className="flex justify-between pt-1.5 border-t border-slate-200 font-semibold">
+                  <dt className="text-slate-900">Clean Time</dt>
+                  <dd className="font-mono tabular-nums text-slate-900">
                     {formatDurationCompact(todayBudget.cleanTimeMinutes)}
                   </dd>
                 </div>
@@ -947,8 +846,8 @@ export default function App() {
             {/* Subtle North-Star Motto (when no cover banner is open) */}
             {state.personalization.motto &&
               !(state.personalization.showCoverBanner && coverUrl) && (
-                <div className="mt-4 pt-4 border-t border-slate-200 dark:border-zinc-800 px-3">
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed italic">
+                <div className="mt-4 pt-4 border-t border-slate-200 px-3">
+                  <p className="text-[11px] text-slate-500 leading-relaxed italic">
                     &ldquo;{state.personalization.motto}&rdquo;
                   </p>
                 </div>
@@ -956,16 +855,16 @@ export default function App() {
           </div>
 
           {/* Bottom Sidebar Controls: AI Prompt + Guardrailed Customize Toggle */}
-          <div className="p-3 border-t border-slate-200 dark:border-zinc-800 space-y-1.5 bg-slate-50/50 dark:bg-zinc-900/60">
+          <div className="p-3 border-t border-slate-200 space-y-1.5 bg-slate-50/50">
             <button
               type="button"
               onClick={() => {
                 setAiModalState({ open: true, tab: 'prompt' });
                 setMobileNavOpen(false);
               }}
-              className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800 border border-transparent hover:border-slate-200 dark:hover:border-zinc-700 rounded-lg transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-white border border-transparent hover:border-slate-200 rounded-lg transition-colors whitespace-nowrap"
             >
-              <FileCode2 className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+              <FileCode2 className="w-3.5 h-3.5 text-slate-500" />
               Copy AI Prompt
             </button>
 
@@ -984,8 +883,8 @@ export default function App() {
               }
               className={`w-full flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
                 customizeMode
-                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
-                  : 'text-slate-700 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800 border-transparent hover:border-slate-200 dark:hover:border-zinc-700 disabled:opacity-40'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'text-slate-700 hover:bg-white border-transparent hover:border-slate-200 disabled:opacity-40'
               }`}
             >
               <Paintbrush className="w-3.5 h-3.5" />
@@ -1012,8 +911,6 @@ export default function App() {
               onUpdateBlock={handleUpdateBlock}
               onDeleteBlock={handleDeleteBlock}
               onStartFocus={handleStartFocus}
-              onAddTask={handleAddTask}
-              onToggleTask={handleToggleTask}
             />
           )}
 
@@ -1021,26 +918,9 @@ export default function App() {
             <GoalsTreeView
               goals={state.goals}
               tasks={state.tasks}
-              selectedDate={selectedDate}
               onAddGoal={handleAddGoal}
-              onUpdateGoal={handleUpdateGoal}
               onDeleteGoal={handleDeleteGoal}
               onAddTask={handleAddTask}
-              onUpdateTask={handleUpdateTask}
-              onToggleTask={handleToggleTask}
-              onDeleteTaskCascade={handleDeleteTaskCascade}
-              onQuickScheduleTask={handleQuickScheduleTask}
-            />
-          )}
-
-          {activeTab === 'tasks' && (
-            <TasksView
-              goals={state.goals}
-              tasks={state.tasks}
-              selectedDate={selectedDate}
-              onSelectDate={setSelectedDate}
-              onAddTask={handleAddTask}
-              onUpdateTask={handleUpdateTask}
               onToggleTask={handleToggleTask}
               onDeleteTaskCascade={handleDeleteTaskCascade}
               onQuickScheduleTask={handleQuickScheduleTask}
@@ -1063,7 +943,6 @@ export default function App() {
               holidays={state.holidays}
               onUpdateSleepConfig={handleUpdateSleepConfig}
               onAddRoutine={handleAddRoutine}
-              onUpdateRoutine={handleUpdateRoutine}
               onToggleRoutine={handleToggleRoutine}
               onDeleteRoutine={handleDeleteRoutine}
               onAddHoliday={handleAddHoliday}
