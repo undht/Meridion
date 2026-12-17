@@ -628,20 +628,30 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
               role="alert"
               className="p-5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 space-y-4"
             >
-              <div className="flex items-start gap-3">
-                <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <h4 className="text-xs font-semibold text-amber-950 dark:text-amber-100">
-                    One-Time Setup: Authorize domain in Firebase Console
-                  </h4>
-                  <p className="text-xs text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
-                    Google Identity &amp; Firebase require authorized origin domains for project{' '}
-                    <code className="font-mono font-semibold px-1 py-0.5 bg-amber-100 dark:bg-amber-900/60 rounded">
-                      {unauthorizedDomain.projectId}
-                    </code>
-                    . Add your current deployment domain to enable Google Drive sync:
-                  </p>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <h4 className="text-xs font-semibold text-amber-950 dark:text-amber-100">
+                      One-Time Setup: Authorize domain in Firebase Console
+                    </h4>
+                    <p className="text-xs text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
+                      Google OAuth requires this domain to be authorized in project{' '}
+                      <code className="font-mono font-semibold px-1 py-0.5 bg-amber-100 dark:bg-amber-900/60 rounded">
+                        {unauthorizedDomain.projectId}
+                      </code>
+                      . (The previous Error 400 <code className="font-mono">origin_mismatch</code> is now fixed by using your project's authorized Firebase Auth handler; only this 10-second domain approval remains).
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setUnauthorizedDomain(null)}
+                  aria-label="Dismiss guide"
+                  className="p-1 text-amber-700/60 hover:text-amber-950 dark:text-amber-400/60 dark:hover:text-amber-100 rounded"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
               <div className="space-y-2.5 pt-1 pl-8">
@@ -756,36 +766,56 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
                 </p>
               </div>
 
-              <button
-                type="button"
-                disabled={isLoggingIn}
-                onClick={() => void handleGoogleSignIn()}
-                className="inline-flex items-center justify-center gap-3 px-4 py-2.5 bg-white dark:bg-zinc-900 text-[#1f1f1f] dark:text-zinc-100 border border-[#747775] dark:border-zinc-600 rounded-full text-sm font-medium shadow-xs hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
-              >
-                <svg
-                  className="w-[18px] h-[18px] shrink-0"
-                  viewBox="0 0 48 48"
-                  aria-hidden="true"
+              <div className="flex flex-col items-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isLoggingIn}
+                  onClick={() => void handleGoogleSignIn()}
+                  className="inline-flex items-center justify-center gap-3 px-4 py-2.5 bg-white dark:bg-zinc-900 text-[#1f1f1f] dark:text-zinc-100 border border-[#747775] dark:border-zinc-600 rounded-full text-sm font-medium shadow-xs hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors whitespace-nowrap disabled:opacity-60"
                 >
-                  <path
-                    fill="#EA4335"
-                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                  />
-                  <path
-                    fill="#4285F4"
-                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                  />
-                </svg>
-                <span>{isLoggingIn ? 'Signing in...' : 'Sign in with Google'}</span>
-              </button>
+                  <svg
+                    className="w-[18px] h-[18px] shrink-0"
+                    viewBox="0 0 48 48"
+                    aria-hidden="true"
+                  >
+                    <path
+                      fill="#EA4335"
+                      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                    />
+                    <path
+                      fill="#4285F4"
+                      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                    />
+                  </svg>
+                  <span>{isLoggingIn ? 'Signing in...' : 'Sign in with Google'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const currentDomain =
+                      typeof window !== 'undefined' ? window.location.hostname : 'current domain';
+                    setUnauthorizedDomain({
+                      domain: currentDomain,
+                      projectId: 'gen-lang-client-0634932642',
+                      firebaseSettingsUrl:
+                        'https://console.firebase.google.com/project/gen-lang-client-0634932642/authentication/settings',
+                      gcpCredentialsUrl:
+                        'https://console.cloud.google.com/apis/credentials?project=gen-lang-client-0634932642',
+                    });
+                  }}
+                  className="text-[11px] text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200 underline"
+                >
+                  Domain authorization setup guide
+                </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-4">
