@@ -581,13 +581,23 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                   }}
                   className="flex items-center justify-between gap-3 pr-6 bg-white dark:bg-[#141416] border-b border-slate-100 dark:border-zinc-800/80 hover:bg-slate-50/90 dark:hover:bg-zinc-900/70 transition-colors group"
                 >
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <div
+                    onClick={() => {
+                      if (row.hasChildren) toggleExpand(row.task.id);
+                    }}
+                    className={`flex items-center gap-2 min-w-0 flex-1 ${
+                      row.hasChildren ? 'cursor-pointer' : ''
+                    }`}
+                  >
                     <GripVertical className="w-3.5 h-3.5 text-slate-300 dark:text-zinc-600 group-hover:text-slate-500 dark:group-hover:text-zinc-400 shrink-0 cursor-grab" />
 
                     {row.hasChildren ? (
                       <button
                         type="button"
-                        onClick={() => toggleExpand(row.task.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleExpand(row.task.id);
+                        }}
                         aria-expanded={!row.isCollapsed}
                         aria-label={`Toggle sub-items of ${resolvedTask.title}`}
                         className="p-0.5 text-slate-400 dark:text-zinc-500 hover:text-slate-800 dark:hover:text-zinc-200 rounded shrink-0"
@@ -607,7 +617,10 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                       role="checkbox"
                       aria-checked={isChecked}
                       aria-label={`Mark "${resolvedTask.title}" complete`}
-                      onClick={() => onToggleTask(row.task.id, selectedDate)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleTask(row.task.id, selectedDate);
+                      }}
                       className={`w-4 h-4 rounded-sm border flex items-center justify-center shrink-0 transition-colors ${
                         isChecked
                           ? `${style.swatch} border-transparent text-white`

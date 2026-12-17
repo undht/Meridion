@@ -678,7 +678,7 @@ export default function App() {
     },
     {
       id: 'backup',
-      label: 'Local Backup',
+      label: 'Backup & Drive',
       icon: <HardDriveDownload className="w-4 h-4" />,
     },
   ];
