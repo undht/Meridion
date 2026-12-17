@@ -7,7 +7,6 @@ export interface AccentColorStyle {
   blockBorder: string;
   blockText: string;
   blockSubtext: string;
-  ghostBorder: string;
   progressFill: string;
   buttonBg: string;
   buttonHover: string;
@@ -23,7 +22,6 @@ export const ACCENT_COLORS: Record<AccentColor, AccentColorStyle> = {
     blockBorder: 'border-blue-700',
     blockText: 'text-white',
     blockSubtext: 'text-blue-100',
-    ghostBorder: 'border-blue-500/70',
     progressFill: 'bg-blue-600',
     buttonBg: 'bg-blue-600',
     buttonHover: 'hover:bg-blue-700',
@@ -37,7 +35,6 @@ export const ACCENT_COLORS: Record<AccentColor, AccentColorStyle> = {
     blockBorder: 'border-emerald-700',
     blockText: 'text-white',
     blockSubtext: 'text-emerald-100',
-    ghostBorder: 'border-emerald-500/70',
     progressFill: 'bg-emerald-600',
     buttonBg: 'bg-emerald-600',
     buttonHover: 'hover:bg-emerald-700',
@@ -51,7 +48,6 @@ export const ACCENT_COLORS: Record<AccentColor, AccentColorStyle> = {
     blockBorder: 'border-amber-700',
     blockText: 'text-white',
     blockSubtext: 'text-amber-100',
-    ghostBorder: 'border-amber-500/70',
     progressFill: 'bg-amber-600',
     buttonBg: 'bg-amber-600',
     buttonHover: 'hover:bg-amber-700',
@@ -65,7 +61,6 @@ export const ACCENT_COLORS: Record<AccentColor, AccentColorStyle> = {
     blockBorder: 'border-violet-700',
     blockText: 'text-white',
     blockSubtext: 'text-violet-100',
-    ghostBorder: 'border-violet-500/70',
     progressFill: 'bg-violet-600',
     buttonBg: 'bg-violet-600',
     buttonHover: 'hover:bg-violet-700',
@@ -79,7 +74,6 @@ export const ACCENT_COLORS: Record<AccentColor, AccentColorStyle> = {
     blockBorder: 'border-rose-700',
     blockText: 'text-white',
     blockSubtext: 'text-rose-100',
-    ghostBorder: 'border-rose-500/70',
     progressFill: 'bg-rose-600',
     buttonBg: 'bg-rose-600',
     buttonHover: 'hover:bg-rose-700',
@@ -93,7 +87,6 @@ export const ACCENT_COLORS: Record<AccentColor, AccentColorStyle> = {
     blockBorder: 'border-teal-700',
     blockText: 'text-white',
     blockSubtext: 'text-teal-100',
-    ghostBorder: 'border-teal-500/70',
     progressFill: 'bg-teal-600',
     buttonBg: 'bg-teal-600',
     buttonHover: 'hover:bg-teal-700',

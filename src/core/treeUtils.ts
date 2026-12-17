@@ -1,3 +1,4 @@
+import { getTaskDisplayForDate } from './cleanTime';
 import type { Goal, TaskItem } from './types';
 
 export interface ProgressRollup {
@@ -32,23 +33,30 @@ export type FlatTreeRow =
     };
 
 /**
- * Builds parent -> sorted children adjacency index in O(N).
+ * Builds parent -> sorted children adjacency index in O(N),
+ * separating goal-linked root tasks from standalone root tasks.
  */
 export function indexTasksByParent(tasks: TaskItem[]): {
   byGoalRoot: Map<string, TaskItem[]>;
+  standaloneRoots: TaskItem[];
   byParentId: Map<string, TaskItem[]>;
   byId: Map<string, TaskItem>;
 } {
   const byGoalRoot = new Map<string, TaskItem[]>();
+  const standaloneRoots: TaskItem[] = [];
   const byParentId = new Map<string, TaskItem[]>();
   const byId = new Map<string, TaskItem>();
 
   for (const t of tasks) {
     byId.set(t.id, t);
     if (t.parentId === null) {
-      const list = byGoalRoot.get(t.goalId) ?? [];
-      list.push(t);
-      byGoalRoot.set(t.goalId, list);
+      if (t.goalId !== null) {
+        const list = byGoalRoot.get(t.goalId) ?? [];
+        list.push(t);
+        byGoalRoot.set(t.goalId, list);
+      } else {
+        standaloneRoots.push(t);
+      }
     } else {
       const list = byParentId.get(t.parentId) ?? [];
       list.push(t);
@@ -59,11 +67,12 @@ export function indexTasksByParent(tasks: TaskItem[]): {
   for (const list of byGoalRoot.values()) {
     list.sort((a, b) => a.order - b.order);
   }
+  standaloneRoots.sort((a, b) => a.order - b.order);
   for (const list of byParentId.values()) {
     list.sort((a, b) => a.order - b.order);
   }
 
-  return { byGoalRoot, byParentId, byId };
+  return { byGoalRoot, standaloneRoots, byParentId, byId };
 }
 
 /**
@@ -73,7 +82,8 @@ export function indexTasksByParent(tasks: TaskItem[]): {
  */
 export function computeAllProgressRollups(
   goals: Goal[],
-  tasks: TaskItem[]
+  tasks: TaskItem[],
+  dateKey?: string
 ): {
   goalRollups: Map<string, ProgressRollup>;
   taskRollups: Map<string, ProgressRollup>;
@@ -102,12 +112,18 @@ export function computeAllProgressRollups(
     let rollup: ProgressRollup;
 
     if (children.length === 0) {
+      const resolved = dateKey ? getTaskDisplayForDate(task, dateKey) : null;
+      const isDone = resolved ? resolved.completed : task.completed;
+      const est = Math.max(
+        0,
+        (resolved ? resolved.estimatedMinutes : task.estimatedMinutes) ?? 0
+      );
       rollup = {
-        completedCount: task.completed ? 1 : 0,
+        completedCount: isDone ? 1 : 0,
         totalCount: 1,
-        completedMinutes: task.completed ? task.estimatedMinutes : 0,
-        totalMinutes: task.estimatedMinutes,
-        percent: task.completed ? 100 : 0,
+        completedMinutes: isDone ? est : 0,
+        totalMinutes: est,
+        percent: isDone ? 100 : 0,
       };
     } else {
       let completedCount = 0;
@@ -249,6 +265,7 @@ export function flattenGoalTree(
       ? children.filter((c) => visibleTaskIds.has(c.id))
       : children;
     const isCollapsed = isNodeCollapsed(task.id, children.length > 0);
+    const est = Math.max(0, task.estimatedMinutes ?? 0);
 
     rows.push({
       kind: 'task',
@@ -260,7 +277,7 @@ export function flattenGoalTree(
         completedCount: 0,
         totalCount: 1,
         completedMinutes: 0,
-        totalMinutes: task.estimatedMinutes,
+        totalMinutes: est,
         percent: 0,
       },
       hasChildren: children.length > 0,

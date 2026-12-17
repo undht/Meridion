@@ -63,26 +63,6 @@
   );
 }
 
-.ghost-outline {
-  background-image: repeating-linear-gradient(
-    45deg,
-    transparent,
-    transparent 5px,
-    rgba(15, 23, 42, 0.04) 5px,
-    rgba(15, 23, 42, 0.04) 10px
-  );
-}
-
-.dark .ghost-outline {
-  background-image: repeating-linear-gradient(
-    45deg,
-    transparent,
-    transparent 5px,
-    rgba(255, 255, 255, 0.04) 5px,
-    rgba(255, 255, 255, 0.04) 10px
-  );
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

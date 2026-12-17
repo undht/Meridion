@@ -42,6 +42,18 @@ class RootErrorBoundary extends React.Component<
   }
 }
 
+try {
+  const storedTheme = window.localStorage.getItem('meridian-theme');
+  const prefersDark =
+    window.matchMedia &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const shouldUseDark =
+    storedTheme === 'dark' || (storedTheme === null && prefersDark);
+  document.documentElement.classList.toggle('dark', shouldUseDark);
+} catch {
+  // Ignore storage restrictions
+}
+
 createRoot(document.getElementById('root')!).render(
   <RootErrorBoundary>
     <App />

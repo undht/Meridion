@@ -430,7 +430,7 @@ export function createSeedWorkspaceState(referenceDate = new Date()): WorkspaceS
         id: 'note_arch_principles',
         title: 'Execution Rules of Thumb',
         content:
-          '- Protect the first 90 minutes of waking Clean Time before checking messages.\n- Routine blocks stay muted grey so actual goal commitments stand out.\n- Audit Plan vs. Reality every Sunday evening to recalibrate estimates.',
+          '- Protect the first 90 minutes of waking Clean Time before checking messages.\n- Routine blocks stay muted grey so actual goal commitments stand out.\n- Review weekly goals and tasks every Sunday evening to recalibrate estimates.',
         color: 'white',
         pinned: true,
         updatedAt: nowIso,

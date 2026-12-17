@@ -4,7 +4,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Ghost,
   GripVertical,
   PanelRightClose,
   PanelRightOpen,
@@ -17,7 +16,6 @@ import {
 import {
   addDays,
   calculateDayBudget,
-  calculatePlanVsReality,
   formatDateKey,
   formatDurationCompact,
   getSleepIntervals,
@@ -34,7 +32,6 @@ import type {
   Goal,
   HolidayException,
   RoutineBlock,
-  SessionLog,
   SleepConfig,
   TaskItem,
 } from '../core/types';
@@ -48,7 +45,6 @@ interface CalendarViewProps {
   goals: Goal[];
   tasks: TaskItem[];
   blocks: CalendarBlock[];
-  sessionLogs: SessionLog[];
   activeFocusBlockId: string | null;
   onCreateBlock: (block: CalendarBlock) => void;
   onUpdateBlock: (block: CalendarBlock) => void;
@@ -113,7 +109,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   goals,
   tasks,
   blocks,
-  sessionLogs,
   activeFocusBlockId,
   onCreateBlock,
   onUpdateBlock,
@@ -125,7 +120,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [viewMode, setViewMode] = useState<'week' | 'day'>(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'day' : 'week'
   );
-  const [showGhostOverlay, setShowGhostOverlay] = useState(false);
   const [showTaskDrawer, setShowTaskDrawer] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
   );
@@ -180,11 +174,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     }
     return map;
   }, [visibleDates, sleepConfig, routines, holidays, blocks]);
-
-  const realityAudit = useMemo(
-    () => calculatePlanVsReality(visibleDates, blocks, sessionLogs, goals),
-    [visibleDates, blocks, sessionLogs, goals]
-  );
 
   const goalMap = useMemo(() => new Map(goals.map((g) => [g.id, g])), [goals]);
 
@@ -546,21 +535,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </button>
           </div>
 
-          {/* Plan vs. Reality Ghost Overlay Toggle */}
-          <button
-            type="button"
-            onClick={() => setShowGhostOverlay((v) => !v)}
-            aria-pressed={showGhostOverlay}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
-              showGhostOverlay
-                ? 'bg-slate-900 text-white border-slate-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
-                : 'bg-white dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800'
-            }`}
-          >
-            <Ghost className="w-3.5 h-3.5" />
-            Plan vs. Reality
-          </button>
-
           {/* 3-min Reset Option */}
           <label className="hidden xl:inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-zinc-300 select-none cursor-pointer px-2 py-1 rounded-md hover:bg-slate-50 dark:hover:bg-zinc-800">
             <input
@@ -596,71 +570,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </button>
         </div>
       </div>
-
-      {/* Plan vs. Reality Audit Summary Strip (visible when Ghost Overlay enabled) */}
-      {showGhostOverlay && (
-        <div
-          data-testid="plan-vs-reality-strip"
-          className="px-5 py-3 bg-slate-50 dark:bg-zinc-900 border-b border-slate-200 dark:border-zinc-800 shrink-0"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-4 text-xs">
-              <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                Plan vs. Reality Audit
-              </span>
-              <span className="text-slate-500 dark:text-zinc-400">
-                Planned{' '}
-                <strong className="font-mono tabular-nums text-slate-900 dark:text-zinc-100">
-                  {formatDurationCompact(realityAudit.totalPlannedMinutes)}
-                </strong>
-              </span>
-              <span aria-hidden="true" className="text-slate-300 dark:text-zinc-700">
-                ·
-              </span>
-              <span className="text-slate-500 dark:text-zinc-400">
-                Logged{' '}
-                <strong className="font-mono tabular-nums text-slate-900 dark:text-zinc-100">
-                  {formatDurationCompact(realityAudit.totalActualMinutes)}
-                </strong>
-              </span>
-              <span aria-hidden="true" className="text-slate-300 dark:text-zinc-700">
-                ·
-              </span>
-              <span className="text-slate-500 dark:text-zinc-400">
-                Drift{' '}
-                <strong
-                  className={`font-mono tabular-nums ${
-                    realityAudit.totalDriftMinutes >= 0
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-amber-700 dark:text-amber-400'
-                  }`}
-                >
-                  {realityAudit.totalDriftMinutes > 0 ? '+' : ''}
-                  {formatDurationCompact(realityAudit.totalDriftMinutes)}
-                </strong>
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-4 text-xs">
-              {realityAudit.byGoal.map((item) => {
-                const style = ACCENT_COLORS[item.color];
-                return (
-                  <div key={item.goalId} className="flex items-center gap-1.5">
-                    <span className={`w-2 h-2 rounded-xs ${style.swatch}`} />
-                    <span className="text-slate-700 dark:text-zinc-300 font-medium truncate max-w-[160px]">
-                      {item.goalTitle}
-                    </span>
-                    <span className="font-mono tabular-nums text-slate-500 dark:text-zinc-400">
-                      {formatDurationCompact(item.actualMinutes)} /{' '}
-                      {formatDurationCompact(item.plannedMinutes)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Main Split: Calendar Grid + Optional Unscheduled Tasks Rail */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -773,12 +682,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 {visibleDates.map((dk) => {
                   const budget = budgetsByDate.get(dk);
                   const dayBlocks = blocks.filter((b) => b.date === dk);
-                  const dayGhosts = showGhostOverlay
-                    ? blocks.filter((b) => b.plannedDate === dk)
-                    : [];
-                  const dayLogs = showGhostOverlay
-                    ? sessionLogs.filter((l) => l.date === dk)
-                    : [];
                   const isToday = dk === todayKey;
 
                   return (
@@ -866,49 +769,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         </div>
                       ))}
 
-                      {/* Plan-vs-Reality Ghost Outlines (original planned position) */}
-                      {dayGhosts.map((g) => {
-                        const style = ACCENT_COLORS[g.color];
-                        return (
-                          <div
-                            key={`ghost_${g.id}`}
-                            data-ghost-block="true"
-                            className={`absolute left-1 right-1 rounded-md border-2 border-dashed ${style.ghostBorder} ghost-outline px-2 py-1 pointer-events-none z-10`}
-                            style={{
-                              top: `${g.plannedStartMinute * MINUTE_HEIGHT + 1}px`,
-                              height: `${Math.max(
-                                20,
-                                (g.plannedEndMinute - g.plannedStartMinute) *
-                                  MINUTE_HEIGHT -
-                                  2
-                              )}px`,
-                            }}
-                          >
-                            <div className="text-[10px] font-mono text-slate-600 dark:text-zinc-300 truncate">
-                              Planned: {g.title}
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      {/* Actual Logged Session Bars when Ghost Overlay is active */}
-                      {dayLogs.map((log) => (
-                        <div
-                          key={`log_${log.id}`}
-                          className="absolute right-1.5 w-2 rounded-full bg-slate-900/75 dark:bg-zinc-200/80 z-30 pointer-events-none"
-                          title={`Logged ${log.actualMinutes}m (${log.outcome})`}
-                          style={{
-                            top: `${log.actualStartMinute * MINUTE_HEIGHT + 2}px`,
-                            height: `${Math.max(
-                              12,
-                              Math.max(10, log.actualEndMinute - log.actualStartMinute) *
-                                MINUTE_HEIGHT -
-                                4
-                            )}px`,
-                          }}
-                        />
-                      ))}
-
                       {/* Drag-to-create preview */}
                       {dragOp?.mode === 'create' && dragOp.dateKey === dk && (
                         <div
@@ -980,7 +840,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             }}
                             className={`absolute left-1.5 right-1.5 rounded-md border ${style.blockBg} ${style.blockBorder} ${style.blockText} px-2 py-1 z-20 cursor-grab active:cursor-grabbing shadow-xs transition-shadow group overflow-hidden ${
                               isFocusing ? 'ring-2 ring-slate-900 dark:ring-zinc-100 ring-offset-1 dark:ring-offset-[#141416]' : ''
-                            } ${showGhostOverlay ? 'opacity-90' : ''}`}
+                            }`}
                             style={{
                               top: `${displayStart * MINUTE_HEIGHT + 1}px`,
                               height: `${heightPx}px`,

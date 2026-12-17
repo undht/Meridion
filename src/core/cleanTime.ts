@@ -1,10 +1,8 @@
 import type {
   CalendarBlock,
   DayOfWeekKey,
-  Goal,
   HolidayException,
   RoutineBlock,
-  SessionLog,
   SleepConfig,
   TaskItem,
 } from './types';
@@ -41,24 +39,6 @@ export interface WeekBudgetSummary {
   routineMinutes: number;
   scheduledGoalMinutes: number;
   cleanTimeMinutes: number;
-}
-
-export interface GoalRealityAudit {
-  goalId: string;
-  goalTitle: string;
-  color: Goal['color'];
-  plannedMinutes: number;
-  actualMinutes: number;
-  driftMinutes: number; // actual - planned
-  completedBlocks: number;
-  abandonedBlocks: number;
-}
-
-export interface PlanVsRealitySummary {
-  totalPlannedMinutes: number;
-  totalActualMinutes: number;
-  totalDriftMinutes: number;
-  byGoal: GoalRealityAudit[];
 }
 
 export function formatDateKey(date: Date): string {
@@ -449,75 +429,5 @@ export function calculateWeekBudget(
     routineMinutes: days.reduce((s, d) => s + d.routineMinutes, 0),
     scheduledGoalMinutes: days.reduce((s, d) => s + d.scheduledGoalMinutes, 0),
     cleanTimeMinutes: days.reduce((s, d) => s + d.cleanTimeMinutes, 0),
-  };
-}
-
-/**
- * Computes Plan-vs-Reality audit metrics across a set of dates.
- */
-export function calculatePlanVsReality(
-  dateKeys: string[],
-  blocks: CalendarBlock[],
-  sessionLogs: SessionLog[],
-  goals: Goal[]
-): PlanVsRealitySummary {
-  const dateSet = new Set(dateKeys);
-  const goalMap = new Map(goals.map((g) => [g.id, g]));
-
-  const relevantBlocks = blocks.filter(
-    (b) => dateSet.has(b.date) || dateSet.has(b.plannedDate)
-  );
-  const relevantLogs = sessionLogs.filter((l) => dateSet.has(l.date));
-
-  const perGoal = new Map<string, GoalRealityAudit>();
-
-  const ensureGoalBucket = (goalId: string | null): GoalRealityAudit => {
-    const key = goalId ?? '__unlinked__';
-    let bucket = perGoal.get(key);
-    if (!bucket) {
-      const g = goalId ? goalMap.get(goalId) : undefined;
-      bucket = {
-        goalId: key,
-        goalTitle: g ? g.title : 'Unlinked Execution',
-        color: g ? g.color : 'blue',
-        plannedMinutes: 0,
-        actualMinutes: 0,
-        driftMinutes: 0,
-        completedBlocks: 0,
-        abandonedBlocks: 0,
-      };
-      perGoal.set(key, bucket);
-    }
-    return bucket;
-  };
-
-  for (const b of relevantBlocks) {
-    const bucket = ensureGoalBucket(b.goalId);
-    bucket.plannedMinutes += Math.max(0, b.plannedEndMinute - b.plannedStartMinute);
-  }
-
-  for (const log of relevantLogs) {
-    const bucket = ensureGoalBucket(log.goalId);
-    bucket.actualMinutes += Math.max(0, log.actualMinutes);
-    if (log.outcome === 'completed') {
-      bucket.completedBlocks += 1;
-    } else {
-      bucket.abandonedBlocks += 1;
-    }
-  }
-
-  const byGoal = Array.from(perGoal.values()).map((entry) => ({
-    ...entry,
-    driftMinutes: entry.actualMinutes - entry.plannedMinutes,
-  }));
-
-  const totalPlannedMinutes = byGoal.reduce((s, g) => s + g.plannedMinutes, 0);
-  const totalActualMinutes = byGoal.reduce((s, g) => s + g.actualMinutes, 0);
-
-  return {
-    totalPlannedMinutes,
-    totalActualMinutes,
-    totalDriftMinutes: totalActualMinutes - totalPlannedMinutes,
-    byGoal,
   };
 }

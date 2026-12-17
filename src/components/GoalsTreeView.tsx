@@ -77,7 +77,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
     const parentIds = new Set<string>();
     const goalIdsWithTasks = new Set<string>();
     for (const t of tasks) {
-      goalIdsWithTasks.add(t.goalId);
+      if (t.goalId) goalIdsWithTasks.add(t.goalId);
       if (t.parentId) parentIds.add(t.parentId);
     }
     for (const g of goals) {
@@ -148,31 +148,36 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
     setAddingUnder(null);
   };
 
+  const goalLinkedTaskCount = useMemo(
+    () => tasks.filter((t) => t.goalId !== null).length,
+    [tasks]
+  );
+
   return (
-    <div className="flex flex-col h-full min-h-0 bg-white">
+    <div className="flex flex-col h-full min-h-0 bg-white dark:bg-[#141416]">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 border-b border-slate-200 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] shrink-0">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Hierarchical Goals & Sub-tasks
+          <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-100">
+            Goals
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
             {goals.filter((g) => !g.archived).length} active goals ·{' '}
-            <span className="font-mono tabular-nums">{tasks.length}</span> tasks · Click
-            any goal to expand one level at a time
+            <span className="font-mono tabular-nums">{goalLinkedTaskCount}</span>{' '}
+            milestones · Click any goal to expand one level at a time
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter goals or tasks..."
-              aria-label="Filter goals or tasks"
-              className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg w-52 focus:outline-none focus:bg-white focus:border-blue-600"
+              placeholder="Filter goals..."
+              aria-label="Filter goals"
+              className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 rounded-lg w-52 focus:outline-none focus:bg-white dark:focus:bg-zinc-950 focus:border-blue-600 dark:focus:border-blue-500"
             />
           </div>
 
@@ -180,7 +185,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
             <button
               type="button"
               onClick={handleToggleExpandAll}
-              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-zinc-200 bg-slate-50 dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               {anyExpanded ? 'Collapse all' : 'Expand all'}
             </button>
@@ -189,7 +194,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
           <button
             type="button"
             onClick={() => setShowNewGoalModal(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             New Goal
@@ -201,10 +206,14 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
       {addingUnder && (
         <form
           onSubmit={handleSubmitSubtask}
-          className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-3 shrink-0"
+          className="px-6 py-3 bg-slate-50 dark:bg-zinc-900/80 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center gap-3 shrink-0"
         >
-          <span className="text-xs text-slate-600 whitespace-nowrap">
-            Adding under <strong className="text-slate-900">{addingUnder.parentLabel}</strong>:
+          <span className="text-xs text-slate-600 dark:text-zinc-400 whitespace-nowrap">
+            Adding under{' '}
+            <strong className="text-slate-900 dark:text-zinc-100">
+              {addingUnder.parentLabel}
+            </strong>
+            :
           </span>
           <input
             type="text"
@@ -212,11 +221,11 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
             maxLength={200}
             value={newTaskTitle}
             onChange={(e) => setNewTaskTitle(e.target.value)}
-            placeholder="Sub-task title..."
+            placeholder="Sub-goal or task title..."
             aria-label="New sub-task title"
-            className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+            className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-700 text-slate-900 dark:text-zinc-100 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-500"
           />
-          <label className="flex items-center gap-1.5 text-xs text-slate-600">
+          <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-zinc-400">
             <span>Est.</span>
             <input
               type="number"
@@ -226,13 +235,13 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
               value={newTaskMinutes}
               onChange={(e) => setNewTaskMinutes(Number(e.target.value) || 30)}
               aria-label="Estimated minutes"
-              className="w-16 px-2 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+              className="w-16 px-2 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-700 text-slate-900 dark:text-zinc-100 rounded-lg"
             />
             <span>min</span>
           </label>
           <button
             type="submit"
-            className="px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap"
+            className="px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 rounded-lg whitespace-nowrap"
           >
             Add Sub-task
           </button>
@@ -240,7 +249,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
             type="button"
             onClick={() => setAddingUnder(null)}
             aria-label="Cancel adding sub-task"
-            className="p-1.5 text-slate-500 hover:text-slate-800"
+            className="p-1.5 text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-100"
           >
             <X className="w-4 h-4" />
           </button>
@@ -256,18 +265,18 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
       >
         {rows.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 px-6 text-center">
-            <p className="text-sm font-medium text-slate-700">
-              {searchQuery ? 'No matching goals or tasks.' : 'No active goals yet.'}
+            <p className="text-sm font-medium text-slate-700 dark:text-zinc-300">
+              {searchQuery ? 'No matching goals found.' : 'No active goals yet.'}
             </p>
-            <p className="text-xs text-slate-500 mt-1 max-w-sm">
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 max-w-sm">
               Create a top-level goal with a target date, then break it down into nested
-              sub-tasks of any depth.
+              milestones of any depth.
             </p>
             {!searchQuery && (
               <button
                 type="button"
                 onClick={() => setShowNewGoalModal(true)}
-                className="mt-4 px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                className="mt-4 px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 rounded-lg"
               >
                 Create First Goal
               </button>
@@ -291,7 +300,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                       right: 0,
                       height: `${ROW_HEIGHT}px`,
                     }}
-                    className="flex items-center justify-between gap-3 px-6 bg-slate-50/80 border-b border-slate-200 hover:bg-slate-100/80 transition-colors"
+                    className="flex items-center justify-between gap-3 px-6 bg-slate-50/80 dark:bg-zinc-900/60 border-b border-slate-200 dark:border-zinc-800 hover:bg-slate-100/80 dark:hover:bg-zinc-800/70 transition-colors"
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <button
@@ -300,7 +309,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                         disabled={!row.hasChildren}
                         aria-expanded={row.hasChildren ? !row.isCollapsed : undefined}
                         aria-label={`Toggle ${row.goal.title}`}
-                        className="p-1 text-slate-500 hover:text-slate-900 disabled:opacity-40 rounded shrink-0"
+                        className="p-1 text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 disabled:opacity-40 rounded shrink-0"
                       >
                         {row.hasChildren ? (
                           row.isCollapsed ? (
@@ -321,16 +330,16 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                             type="button"
                             onClick={() => toggleExpand(row.goal.id)}
                             aria-expanded={!row.isCollapsed}
-                            className="text-sm font-semibold text-slate-900 hover:text-blue-700 truncate text-left transition-colors"
+                            className="text-sm font-semibold text-slate-900 dark:text-zinc-100 hover:text-blue-700 dark:hover:text-blue-400 truncate text-left transition-colors"
                           >
                             {row.goal.title}
                           </button>
                         ) : (
-                          <span className="text-sm font-semibold text-slate-900 truncate">
+                          <span className="text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate">
                             {row.goal.title}
                           </span>
                         )}
-                        <span className="text-xs text-slate-500 whitespace-nowrap hidden sm:inline">
+                        <span className="text-xs text-slate-500 dark:text-zinc-400 whitespace-nowrap hidden sm:inline">
                           Due <span className="font-mono tabular-nums">{row.goal.targetDate}</span> ·{' '}
                           <span className="capitalize">{row.goal.priority}</span>
                           {row.hasChildren && (
@@ -347,19 +356,21 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                     <div className="flex items-center gap-4 shrink-0">
                       {/* Automatic parent progress rollup */}
                       <div className="flex items-center gap-2 w-36">
-                        <div className="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                        <div className="flex-1 h-1.5 bg-slate-200 dark:bg-zinc-800 rounded-full overflow-hidden">
                           <div
                             className={`h-full ${style.progressFill} transition-transform`}
                             style={{ width: `${row.progress.percent}%` }}
                           />
                         </div>
-                        <span className="text-xs font-mono tabular-nums text-slate-700 w-9 text-right">
+                        <span className="text-xs font-mono tabular-nums text-slate-700 dark:text-zinc-300 w-9 text-right">
                           {row.progress.percent}%
                         </span>
                       </div>
 
-                      <span className="text-xs font-mono tabular-nums text-slate-500 hidden md:inline w-20 text-right">
-                        {formatDurationCompact(row.progress.totalMinutes)}
+                      <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-zinc-400 hidden md:inline w-20 text-right">
+                        {row.progress.totalMinutes > 0
+                          ? formatDurationCompact(row.progress.totalMinutes)
+                          : '—'}
                       </span>
 
                       <div className="flex items-center gap-1">
@@ -373,7 +384,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                             })
                           }
                           aria-label={`Add task to ${row.goal.title}`}
-                          className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white border border-transparent hover:border-slate-200 rounded-md whitespace-nowrap"
+                          className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800 border border-transparent hover:border-slate-200 dark:hover:border-zinc-700 rounded-md whitespace-nowrap"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           Sub-task
@@ -382,7 +393,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                           type="button"
                           onClick={() => onDeleteGoal(row.goal.id)}
                           aria-label={`Delete goal ${row.goal.title}`}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 rounded-md"
+                          className="p-1.5 text-slate-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-md"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -394,6 +405,10 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
 
               // Nested Task Row (arbitrary depth)
               const indentPx = Math.min(row.depth * 24, 240);
+              const displayMinutes = row.hasChildren
+                ? row.progress.totalMinutes
+                : row.task.estimatedMinutes ?? 0;
+
               return (
                 <div
                   key={row.rowKey}
@@ -405,7 +420,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                         taskId: row.task.id,
                         goalId: row.goal.id,
                         title: row.task.title,
-                        estimatedMinutes: row.task.estimatedMinutes,
+                        estimatedMinutes: row.task.estimatedMinutes ?? 45,
                         color: row.goal.color,
                       })
                     );
@@ -419,10 +434,10 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                     height: `${ROW_HEIGHT}px`,
                     paddingLeft: `${24 + indentPx}px`,
                   }}
-                  className="flex items-center justify-between gap-3 pr-6 bg-white border-b border-slate-100 hover:bg-slate-50/90 transition-colors group"
+                  className="flex items-center justify-between gap-3 pr-6 bg-white dark:bg-[#141416] border-b border-slate-100 dark:border-zinc-800/70 hover:bg-slate-50/90 dark:hover:bg-zinc-900/70 transition-colors group"
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <GripVertical className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-500 shrink-0 cursor-grab" />
+                    <GripVertical className="w-3.5 h-3.5 text-slate-300 dark:text-zinc-600 group-hover:text-slate-500 dark:group-hover:text-zinc-400 shrink-0 cursor-grab" />
 
                     {row.hasChildren ? (
                       <button
@@ -430,7 +445,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                         onClick={() => toggleExpand(row.task.id)}
                         aria-expanded={!row.isCollapsed}
                         aria-label={`Toggle sub-tasks of ${row.task.title}`}
-                        className="p-0.5 text-slate-400 hover:text-slate-800 rounded shrink-0"
+                        className="p-0.5 text-slate-400 dark:text-zinc-500 hover:text-slate-800 dark:hover:text-zinc-200 rounded shrink-0"
                       >
                         {row.isCollapsed ? (
                           <ChevronRight className="w-3.5 h-3.5" />
@@ -457,7 +472,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                           ? row.progress.percent === 100
                           : row.task.completed)
                           ? `${style.swatch} border-transparent text-white`
-                          : 'border-slate-300 bg-white hover:border-slate-500'
+                          : 'border-slate-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 hover:border-slate-500 dark:hover:border-zinc-400'
                       }`}
                     >
                       {(row.hasChildren
@@ -470,10 +485,10 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                         type="button"
                         onClick={() => toggleExpand(row.task.id)}
                         aria-expanded={!row.isCollapsed}
-                        className={`text-sm truncate text-left transition-colors hover:text-blue-700 ${
+                        className={`text-sm truncate text-left transition-colors hover:text-blue-700 dark:hover:text-blue-400 ${
                           row.progress.percent === 100
-                            ? 'line-through text-slate-400'
-                            : 'text-slate-800 font-medium'
+                            ? 'line-through text-slate-400 dark:text-zinc-500'
+                            : 'text-slate-800 dark:text-zinc-200 font-medium'
                         }`}
                       >
                         {row.task.title}
@@ -482,8 +497,8 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                       <span
                         className={`text-sm truncate ${
                           row.task.completed
-                            ? 'line-through text-slate-400'
-                            : 'text-slate-800'
+                            ? 'line-through text-slate-400 dark:text-zinc-500'
+                            : 'text-slate-800 dark:text-zinc-200'
                         }`}
                       >
                         {row.task.title}
@@ -491,7 +506,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                     )}
 
                     {row.depth > 1 && (
-                      <span className="text-[11px] font-mono text-slate-400 shrink-0 hidden xl:inline">
+                      <span className="text-[11px] font-mono text-slate-400 dark:text-zinc-500 shrink-0 hidden xl:inline">
                         L{row.depth}
                       </span>
                     )}
@@ -499,18 +514,14 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
 
                   <div className="flex items-center gap-3 shrink-0">
                     {row.hasChildren && (
-                      <span className="text-xs font-mono tabular-nums text-slate-500">
+                      <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-zinc-400">
                         {row.progress.completedCount}/{row.progress.totalCount} ·{' '}
                         {row.progress.percent}%
                       </span>
                     )}
 
-                    <span className="text-xs font-mono tabular-nums text-slate-500 w-14 text-right">
-                      {formatDurationCompact(
-                        row.hasChildren
-                          ? row.progress.totalMinutes
-                          : row.task.estimatedMinutes
-                      )}
+                    <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-zinc-400 w-14 text-right">
+                      {displayMinutes > 0 ? formatDurationCompact(displayMinutes) : '—'}
                     </span>
 
                     <div className="flex items-center gap-1">
@@ -519,7 +530,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                         onClick={() => onQuickScheduleTask(row.task, row.goal)}
                         aria-label={`Schedule "${row.task.title}" on calendar`}
                         title="Schedule on calendar"
-                        className="inline-flex items-center gap-1 px-2 py-1 text-xs text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-md whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2 py-1 text-xs text-slate-600 dark:text-zinc-300 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 rounded-md whitespace-nowrap"
                       >
                         <CalendarPlus className="w-3.5 h-3.5" />
                         <span className="hidden md:inline">Schedule</span>
@@ -536,7 +547,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                         }
                         aria-label={`Add child sub-task under "${row.task.title}"`}
                         title="Add nested sub-task"
-                        className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 rounded-md"
+                        className="p-1.5 text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-200/60 dark:hover:bg-zinc-800 rounded-md"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
@@ -547,7 +558,7 @@ export const GoalsTreeView: React.FC<GoalsTreeViewProps> = ({
                           onDeleteTaskCascade(getDescendantTaskIds(row.task.id, tasks))
                         }
                         aria-label={`Delete "${row.task.title}"`}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-md"
+                        className="p-1.5 text-slate-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-md"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -614,18 +625,21 @@ const NewGoalModal: React.FC<NewGoalModalProps> = ({ onClose, onCreate }) => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-goal-modal-title"
-      className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-900/40 dark:bg-black/65 flex items-center justify-center p-4"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
-          <h3 id="new-goal-modal-title" className="text-sm font-semibold text-slate-900">
+      <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl w-full max-w-md shadow-xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-zinc-800">
+          <h3
+            id="new-goal-modal-title"
+            className="text-sm font-semibold text-slate-900 dark:text-zinc-100"
+          >
             Create Top-Level Goal
           </h3>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close new goal modal"
-            className="p-1 text-slate-400 hover:text-slate-700"
+            className="p-1 text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200"
           >
             <X className="w-4 h-4" />
           </button>
@@ -633,7 +647,7 @@ const NewGoalModal: React.FC<NewGoalModalProps> = ({ onClose, onCreate }) => {
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           {error && (
-            <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+            <div className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900/60 rounded-lg px-3 py-2">
               {error}
             </div>
           )}
@@ -641,7 +655,7 @@ const NewGoalModal: React.FC<NewGoalModalProps> = ({ onClose, onCreate }) => {
           <div>
             <label
               htmlFor="goal-title-input"
-              className="block text-xs font-medium text-slate-700 mb-1"
+              className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1"
             >
               Goal Title
             </label>
@@ -653,14 +667,14 @@ const NewGoalModal: React.FC<NewGoalModalProps> = ({ onClose, onCreate }) => {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g., Launch Client Portal v2"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-700 text-slate-900 dark:text-zinc-100 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-500"
             />
           </div>
 
           <div>
             <label
               htmlFor="goal-desc-input"
-              className="block text-xs font-medium text-slate-700 mb-1"
+              className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1"
             >
               Outcome Description
             </label>
@@ -671,7 +685,7 @@ const NewGoalModal: React.FC<NewGoalModalProps> = ({ onClose, onCreate }) => {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What does finished look like?"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 resize-none"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-700 text-slate-900 dark:text-zinc-100 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-500 resize-none"
             />
           </div>
 
@@ -679,7 +693,7 @@ const NewGoalModal: React.FC<NewGoalModalProps> = ({ onClose, onCreate }) => {
             <div>
               <label
                 htmlFor="goal-date-input"
-                className="block text-xs font-medium text-slate-700 mb-1"
+                className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1"
               >
                 Target Date
               </label>
@@ -688,13 +702,13 @@ const NewGoalModal: React.FC<NewGoalModalProps> = ({ onClose, onCreate }) => {
                 type="date"
                 value={targetDate}
                 onChange={(e) => setTargetDate(e.target.value)}
-                className="w-full px-2.5 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-700 text-slate-900 dark:text-zinc-100 rounded-lg"
               />
             </div>
             <div>
               <label
                 htmlFor="goal-priority-select"
-                className="block text-xs font-medium text-slate-700 mb-1"
+                className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1"
               >
                 Priority
               </label>
@@ -702,7 +716,7 @@ const NewGoalModal: React.FC<NewGoalModalProps> = ({ onClose, onCreate }) => {
                 id="goal-priority-select"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as PriorityLevel)}
-                className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                className="w-full px-2.5 py-2 text-xs bg-white dark:bg-zinc-950 border border-slate-300 dark:border-zinc-700 text-slate-900 dark:text-zinc-100 rounded-lg"
               >
                 <option value="high">High</option>
                 <option value="medium">Medium</option>
@@ -712,7 +726,7 @@ const NewGoalModal: React.FC<NewGoalModalProps> = ({ onClose, onCreate }) => {
           </div>
 
           <div>
-            <span className="block text-xs font-medium text-slate-700 mb-1.5">
+            <span className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1.5">
               Color Tag
             </span>
             <div className="flex items-center gap-2">
@@ -723,24 +737,26 @@ const NewGoalModal: React.FC<NewGoalModalProps> = ({ onClose, onCreate }) => {
                   onClick={() => setColor(c)}
                   aria-label={`Choose ${ACCENT_COLORS[c].label}`}
                   className={`w-7 h-7 rounded-md ${ACCENT_COLORS[c].swatch} ${
-                    color === c ? 'ring-2 ring-offset-2 ring-slate-900' : 'opacity-80'
+                    color === c
+                      ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-zinc-100 dark:ring-offset-zinc-900'
+                      : 'opacity-80'
                   }`}
                 />
               ))}
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-zinc-800">
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
+              className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 rounded-lg"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 rounded-lg"
             >
               Create Goal
             </button>

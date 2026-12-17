@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateDayBudget,
-  calculatePlanVsReality,
   calculateWeekBudget,
   getTaskDisplayForDate,
   getWakingIntervals,
@@ -11,10 +10,8 @@ import {
 } from './cleanTime';
 import type {
   CalendarBlock,
-  Goal,
   HolidayException,
   RoutineBlock,
-  SessionLog,
   SleepConfig,
   TaskItem,
 } from './types';
@@ -184,61 +181,6 @@ test('calculateWeekBudget sums waking, routines, goal blocks, and clean time acc
   assert.equal(week.routineMinutes, 480 * 5);
   assert.equal(week.scheduledGoalMinutes, 120);
   assert.equal(week.cleanTimeMinutes, 960 * 7 - 480 * 5 - 120);
-});
-
-test('calculatePlanVsReality accurately computes per-goal drift minutes', () => {
-  const goals: Goal[] = [
-    {
-      id: 'g1',
-      title: 'Ship Release',
-      description: '',
-      targetDate: '2026-12-31',
-      color: 'blue',
-      priority: 'high',
-      archived: false,
-      createdAt: '2026-12-01T00:00:00Z',
-    },
-  ];
-  const blocks: CalendarBlock[] = [
-    {
-      id: 'b1',
-      title: 'Core Work',
-      date: '2026-12-15',
-      startMinute: 420,
-      endMinute: 510,
-      goalId: 'g1',
-      taskId: null,
-      color: 'blue',
-      plannedDate: '2026-12-15',
-      plannedStartMinute: 420,
-      plannedEndMinute: 510, // 90m planned
-      status: 'abandoned',
-    },
-  ];
-  const logs: SessionLog[] = [
-    {
-      id: 'l1',
-      blockId: 'b1',
-      goalId: 'g1',
-      taskId: null,
-      title: 'Core Work',
-      date: '2026-12-15',
-      actualStartMinute: 420,
-      actualEndMinute: 480,
-      plannedMinutes: 90,
-      actualMinutes: 60, // -30m drift
-      outcome: 'abandoned',
-      quitReason: 'Interrupted by urgent production incident that needed immediate triage now',
-      loggedAt: '2026-12-15T08:00:00Z',
-    },
-  ];
-
-  const audit = calculatePlanVsReality(['2026-12-15'], blocks, logs, goals);
-  assert.equal(audit.totalPlannedMinutes, 90);
-  assert.equal(audit.totalActualMinutes, 60);
-  assert.equal(audit.totalDriftMinutes, -30);
-  assert.equal(audit.byGoal.length, 1);
-  assert.equal(audit.byGoal[0].abandonedBlocks, 1);
 });
 
 test('resolveRoutinesForDate respects per-day dayTimes overrides', () => {
