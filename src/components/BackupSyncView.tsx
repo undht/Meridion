@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
 import {
+  AlertTriangle,
+  Check,
   CheckCircle2,
   Cloud,
   CloudDownload,
   CloudUpload,
+  Copy,
   Download,
+  ExternalLink,
   FileUp,
   LogOut,
   RefreshCw,
@@ -26,6 +29,8 @@ import {
   DRIVE_SYNC_FILENAME,
   DriveAuthError,
   type DriveSyncFile,
+  type DriveUser,
+  UnauthorizedDomainError,
   createDriveSyncFile,
   deleteDriveFile,
   downloadDriveFileText,
@@ -75,10 +80,17 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
   // Google Drive Auth & Live File State
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(true);
-  const [driveUser, setDriveUser] = useState<User | null>(null);
+  const [driveUser, setDriveUser] = useState<DriveUser | null>(null);
   const [driveToken, setDriveToken] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState<{
+    domain: string;
+    projectId: string;
+    firebaseSettingsUrl: string;
+    gcpCredentialsUrl: string;
+  } | null>(null);
+  const [domainCopied, setDomainCopied] = useState<string | null>(null);
 
   const [driveFiles, setDriveFiles] = useState<DriveSyncFile[]>([]);
   const [isLoadingFiles, setIsLoadingFiles] = useState(false);
@@ -121,6 +133,7 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
         setNeedsAuth(false);
         setIsCheckingAuth(false);
         setAuthNotice(null);
+        setUnauthorizedDomain(null);
         void refreshDriveFiles(accessToken);
       },
       () => {
@@ -134,22 +147,65 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
     return unsubscribe;
   }, [refreshDriveFiles]);
 
+  const handleCopyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setDomainCopied(text);
+      setTimeout(() => setDomainCopied(null), 2500);
+    } catch {
+      // Fallback if clipboard API is constrained
+      setDomainCopied(text);
+      setTimeout(() => setDomainCopied(null), 2500);
+    }
+  };
+
   const handleGoogleSignIn = async () => {
     setIsLoggingIn(true);
     setAuthNotice(null);
     setDriveError(null);
+    setUnauthorizedDomain(null);
     try {
       const result = await googleDriveSignIn();
       setDriveUser(result.user);
       setDriveToken(result.accessToken);
       setNeedsAuth(false);
+      setUnauthorizedDomain(null);
       await refreshDriveFiles(result.accessToken);
     } catch (err) {
-      setAuthNotice(
-        err instanceof Error && err.message
-          ? `Google sign-in failed: ${err.message}`
-          : 'Sign-in was cancelled or blocked. Please allow pop-ups and try again.'
-      );
+      if (err instanceof UnauthorizedDomainError) {
+        setUnauthorizedDomain({
+          domain: err.domain,
+          projectId: err.projectId,
+          firebaseSettingsUrl: err.firebaseSettingsUrl,
+          gcpCredentialsUrl: err.gcpCredentialsUrl,
+        });
+        setAuthNotice(
+          `Domain authorization required: "${err.domain}" is not yet registered in Firebase Authentication settings.`
+        );
+      } else {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.includes('unauthorized-domain')) {
+          const currentDomain =
+            typeof window !== 'undefined' ? window.location.hostname : 'current domain';
+          setUnauthorizedDomain({
+            domain: currentDomain,
+            projectId: 'gen-lang-client-0634932642',
+            firebaseSettingsUrl:
+              'https://console.firebase.google.com/project/gen-lang-client-0634932642/authentication/settings',
+            gcpCredentialsUrl:
+              'https://console.cloud.google.com/apis/credentials?project=gen-lang-client-0634932642',
+          });
+          setAuthNotice(
+            `Domain authorization required: "${currentDomain}" is not yet registered in Firebase Authentication settings.`
+          );
+        } else {
+          setAuthNotice(
+            err instanceof Error && err.message
+              ? `Google sign-in failed: ${err.message}`
+              : 'Sign-in was cancelled or blocked. Please allow pop-ups and try again.'
+          );
+        }
+      }
     } finally {
       setIsLoggingIn(false);
     }
@@ -561,9 +617,109 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
             )}
           </div>
 
-          {authNotice && (
+          {authNotice && !unauthorizedDomain && (
             <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-xs text-amber-900 dark:text-amber-200">
               {authNotice}
+            </div>
+          )}
+
+          {unauthorizedDomain && (
+            <div
+              role="alert"
+              className="p-5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 space-y-4"
+            >
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <h4 className="text-xs font-semibold text-amber-950 dark:text-amber-100">
+                    One-Time Setup: Authorize domain in Firebase Console
+                  </h4>
+                  <p className="text-xs text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
+                    Google Identity &amp; Firebase require authorized origin domains for project{' '}
+                    <code className="font-mono font-semibold px-1 py-0.5 bg-amber-100 dark:bg-amber-900/60 rounded">
+                      {unauthorizedDomain.projectId}
+                    </code>
+                    . Add your current deployment domain to enable Google Drive sync:
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-1 pl-8">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium text-amber-950 dark:text-amber-200">
+                    1. Copy your host domain:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyText(unauthorizedDomain.domain)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700 text-slate-800 dark:text-zinc-200 rounded-lg shadow-xs hover:bg-amber-50 dark:hover:bg-zinc-800 transition-colors"
+                  >
+                    {domainCopied === unauthorizedDomain.domain ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span className="text-emerald-700 dark:text-emerald-300">Copied domain!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-slate-500" />
+                        <span>{unauthorizedDomain.domain}</span>
+                      </>
+                    )}
+                  </button>
+                  {unauthorizedDomain.domain.includes('.run.app') && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyText('run.app')}
+                      className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-mono bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700 text-slate-700 dark:text-zinc-300 rounded-lg shadow-xs hover:bg-amber-50 dark:hover:bg-zinc-800 transition-colors"
+                    >
+                      {domainCopied === 'run.app' ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                          <span className="text-emerald-700 dark:text-emerald-300">Copied run.app</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3 text-slate-400" />
+                          <span>or apex: run.app</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <span className="text-xs font-medium text-amber-950 dark:text-amber-200">
+                    2. Add it to Authorized domains:
+                  </span>
+                  <a
+                    href={unauthorizedDomain.firebaseSettingsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-amber-900 text-white dark:bg-amber-400 dark:text-amber-950 rounded-lg hover:opacity-90 transition-opacity"
+                  >
+                    Open Firebase Auth Settings
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                  <span className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
+                    (Authentication &rarr; Settings &rarr; Authorized domains &rarr; Add domain)
+                  </span>
+                </div>
+
+                <div className="pt-2 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={isLoggingIn}
+                    onClick={() => void handleGoogleSignIn()}
+                    className="inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-medium bg-white dark:bg-zinc-900 border border-amber-400 dark:border-amber-600 text-amber-950 dark:text-amber-100 hover:bg-amber-100/60 dark:hover:bg-zinc-800 rounded-lg transition-colors"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLoggingIn ? 'animate-spin' : ''}`} />
+                    {isLoggingIn ? 'Retrying sign-in...' : 'I added the domain, Try Sign-In Again'}
+                  </button>
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Offline export (.json) remains 100% functional without Google sign-in.
+                  </span>
+                </div>
+              </div>
             </div>
           )}
 
