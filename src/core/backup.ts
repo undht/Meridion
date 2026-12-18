@@ -66,7 +66,7 @@ export interface VerifiedBackupPreview {
 
 /**
  * Full zero-trust import verification pipeline used identically for BOTH
- * local .json file imports and Google Drive imports:
+ * local .json file imports and Google Account cloud imports:
  * 1. Parse JSON & strip __proto__/constructor/prototype
  * 2. Strict Zod validation (reject unknown keys, enforce max lengths/array sizes)
  * 3. Cryptographic SHA-256 integrity verification

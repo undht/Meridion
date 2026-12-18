@@ -1,4 +1,4 @@
-import type { DriveSyncMeta, RollbackSnapshot, WorkspaceState } from './types';
+import type { RollbackSnapshot, WorkspaceState } from './types';
 
 const DB_NAME = 'meridian-execution-os-v1';
 const DB_VERSION = 1;
@@ -180,34 +180,40 @@ export async function deleteMediaBlob(id: string): Promise<void> {
   await idbDelete(STORE_MEDIA, id);
 }
 
-export async function saveGoogleClientId(clientId: string): Promise<void> {
+export interface EncryptedLocalVaultRecord {
+  username: string;
+  kdfSaltBase64: string;
+  version: 1;
+  algorithm: 'AES-256-GCM';
+  ivBase64: string;
+  ciphertextBase64: string;
+  updatedAt: string;
+}
+
+export async function saveEncryptedLocalVault(
+  record: EncryptedLocalVaultRecord
+): Promise<void> {
   if (!isIndexedDbAvailable()) return;
-  const trimmed = clientId.trim();
-  if (!trimmed) {
-    await idbDelete(STORE_SETTINGS, 'google_client_id');
-    return;
-  }
-  await idbPut(STORE_SETTINGS, trimmed, 'google_client_id');
+  await idbPut(STORE_WORKSPACE, record, 'encrypted_current');
 }
 
-export async function loadGoogleClientId(): Promise<string> {
-  const stored = await idbGet<string>(STORE_SETTINGS, 'google_client_id');
-  return typeof stored === 'string' ? stored : '';
+export async function loadEncryptedLocalVault(): Promise<EncryptedLocalVaultRecord | null> {
+  return idbGet<EncryptedLocalVaultRecord>(STORE_WORKSPACE, 'encrypted_current');
 }
 
-export async function saveDriveSyncMeta(meta: DriveSyncMeta): Promise<void> {
+export async function clearEncryptedLocalVault(): Promise<void> {
   if (!isIndexedDbAvailable()) return;
-  await idbPut(STORE_SETTINGS, meta, 'drive_sync_meta');
+  await idbDelete(STORE_WORKSPACE, 'encrypted_current');
 }
 
-export async function loadDriveSyncMeta(): Promise<DriveSyncMeta> {
-  const stored = await idbGet<DriveSyncMeta>(STORE_SETTINGS, 'drive_sync_meta');
-  if (stored && typeof stored === 'object') {
-    return {
-      lastSyncedAt: typeof stored.lastSyncedAt === 'string' ? stored.lastSyncedAt : null,
-      fileId: typeof stored.fileId === 'string' ? stored.fileId : null,
-      fileName: typeof stored.fileName === 'string' ? stored.fileName : null,
-    };
+export async function clearPlaintextWorkspaceData(): Promise<void> {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
   }
-  return { lastSyncedAt: null, fileId: null, fileName: null };
+  pendingState = null;
+  if (!isIndexedDbAvailable()) return;
+  await idbDelete(STORE_WORKSPACE, 'current');
+  await idbDelete(STORE_WORKSPACE, 'rollback');
 }
+

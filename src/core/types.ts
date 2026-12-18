@@ -161,12 +161,6 @@ export interface RollbackSnapshot {
   state: WorkspaceState;
 }
 
-export interface DriveSyncMeta {
-  lastSyncedAt: string | null;
-  fileId: string | null;
-  fileName: string | null;
-}
-
 export interface AiNestedTaskInput {
   title: string;
   estimatedMinutes?: number | null;

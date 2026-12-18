@@ -1,6 +1,6 @@
 {
   "name": "Meridian — Personal Execution OS",
-  "description": "100% local-first personal execution workspace uniting hierarchical goals, smart time-blocking with routine masking and Clean Time budgeting, quick notes, AI command drop, and local + zero-backend Google Drive backups.",
+  "description": "Local-first personal execution workspace uniting hierarchical goals, smart time-blocking with routine masking and Clean Time budgeting, quick notes, AI command drop, and zero-knowledge AES-256-GCM encrypted account sync.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

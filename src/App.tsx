@@ -6,6 +6,7 @@ import {
   FileCode2,
   FolderTree,
   HardDriveDownload,
+  Lock,
   Menu,
   Moon,
   Paintbrush,
@@ -28,6 +29,7 @@ import { PersonalizationPanel } from './components/PersonalizationPanel';
 import { QuitTaxModal } from './components/QuitTaxModal';
 import { RoutinesView } from './components/RoutinesView';
 import { TasksView } from './components/TasksView';
+import { VaultLockScreen } from './components/VaultLockScreen';
 import {
   calculateDayBudget,
   calculateWeekBudget,
@@ -38,12 +40,20 @@ import {
 import { ACCENT_COLORS } from './core/colors';
 import { useSafeBlobUrl } from './core/imageSanitizer';
 import {
+  type EncryptedLocalVaultRecord,
+  clearEncryptedLocalVault,
   flushPendingWorkspaceSave,
+  loadEncryptedLocalVault,
   loadMediaBlob,
   loadWorkspaceState,
   saveWorkspaceStateImmediate,
   scheduleWorkspaceSave,
 } from './core/indexedDb';
+import {
+  type VaultSessionSummary,
+  lockWorkspaceWithActiveAccount,
+  subscribeVaultSession,
+} from './core/vaultClient';
 import { WorkspaceStateSchema, generateId } from './core/security';
 import { createSeedWorkspaceState } from './core/seedData';
 import {
@@ -128,12 +138,33 @@ export default function App() {
   );
   const [quitTaxOpen, setQuitTaxOpen] = useState(false);
 
+  // Zero-knowledge Encrypted Vault Lock state & active RAM session
+  const [lockedVaultRecord, setLockedVaultRecord] =
+    useState<EncryptedLocalVaultRecord | null>(null);
+  const [vaultSession, setVaultSession] = useState<VaultSessionSummary | null>(
+    null
+  );
+
   const state = history.present;
 
-  // Hydrate single source of truth from IndexedDB on mount
+  useEffect(() => {
+    return subscribeVaultSession((nextSession) => {
+      setVaultSession(nextSession);
+    });
+  }, []);
+
+  // Hydrate single source of truth from IndexedDB on mount (checking encrypted lock first)
   useEffect(() => {
     let active = true;
     void (async () => {
+      const locked = await loadEncryptedLocalVault();
+      if (!active) return;
+      if (locked) {
+        setLockedVaultRecord(locked);
+        setHydrated(true);
+        return;
+      }
+
       const saved = await loadWorkspaceState();
       if (!active) return;
       if (saved) {
@@ -160,26 +191,30 @@ export default function App() {
     })();
 
     const handleFlush = () => {
-      void flushPendingWorkspaceSave();
-    };
-    window.addEventListener('pagehide', handleFlush);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') {
+      if (!lockedVaultRecord) {
         void flushPendingWorkspaceSave();
       }
-    });
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden' && !lockedVaultRecord) {
+        void flushPendingWorkspaceSave();
+      }
+    };
+    window.addEventListener('pagehide', handleFlush);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       active = false;
       window.removeEventListener('pagehide', handleFlush);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
 
-  // Debounced persist to IndexedDB on state transitions
+  // Debounced persist to IndexedDB on state transitions (never while vault is locked)
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || lockedVaultRecord) return;
     scheduleWorkspaceSave(state);
-  }, [state, hydrated]);
+  }, [state, hydrated, lockedVaultRecord]);
 
   // Reload cover blob whenever coverImageId changes (e.g., after restore/undo)
   useEffect(() => {
@@ -620,6 +655,31 @@ export default function App() {
     await saveWorkspaceStateImmediate(nextState);
   };
 
+  const handleLockWorkspace = async () => {
+    await lockWorkspaceWithActiveAccount(state);
+    const locked = await loadEncryptedLocalVault();
+    // Replace active React state in RAM with empty seed shell so zero plaintext remains in memory
+    setHistory(createInitialHistory(createSeedWorkspaceState()));
+    setFocusSession(null);
+    setCoverBlob(null);
+    if (locked) {
+      setLockedVaultRecord(locked);
+    }
+  };
+
+  const handleUnlockedWorkspace = (nextState: WorkspaceState) => {
+    setHistory(createInitialHistory(nextState));
+    setLockedVaultRecord(null);
+  };
+
+  const handleEraseLockedVault = async () => {
+    await clearEncryptedLocalVault();
+    const initial = createSeedWorkspaceState();
+    await saveWorkspaceStateImmediate(initial);
+    setHistory(createInitialHistory(initial));
+    setLockedVaultRecord(null);
+  };
+
   const navItems: Array<{
     id: WorkspaceTab;
     label: string;
@@ -659,12 +719,22 @@ export default function App() {
 
   const workspaceAccent = ACCENT_COLORS[state.personalization.accentColor];
 
+  if (lockedVaultRecord) {
+    return (
+      <VaultLockScreen
+        lockedRecord={lockedVaultRecord}
+        onUnlocked={(nextState) => handleUnlockedWorkspace(nextState)}
+        onEraseLockedVault={handleEraseLockedVault}
+      />
+    );
+  }
+
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col bg-slate-50 dark:bg-[#121214] text-slate-900 dark:text-zinc-100">
       {/* Top Bar: Brand + Live Clean Time Scarcity Meter + Primary Quick Actions */}
-      <header className="h-14 px-4 lg:px-5 bg-white dark:bg-[#18181b] border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-4 shrink-0 z-30">
+      <header className="h-14 px-3 sm:px-4 lg:px-5 bg-white dark:bg-[#18181b] border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-30">
         {/* Zone 1: Brand + Mobile Menu */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <button
             type="button"
             onClick={() => setMobileNavOpen((v) => !v)}
@@ -733,8 +803,8 @@ export default function App() {
           )}
         </div>
 
-        {/* Zone 3: Search + Theme Toggle + Undo/Redo + AI Command Drop */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Zone 3: Search + Theme Toggle + Undo/Redo + Account/Lock + AI Command Drop */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
@@ -795,6 +865,32 @@ export default function App() {
               <Redo2 className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {vaultSession ? (
+            <button
+              type="button"
+              data-testid="header-lock-vault"
+              onClick={() => void handleLockWorkspace()}
+              aria-label={`Lock encrypted vault (@${vaultSession.username})`}
+              title={`Encrypt & lock device vault (@${vaultSession.username})`}
+              className="inline-flex items-center gap-1.5 p-1.5 md:px-2.5 md:py-1.5 text-xs font-medium text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/70 border border-amber-200 dark:border-amber-800 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Lock Vault</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="header-account-signin"
+              onClick={() => setActiveTab('backup')}
+              aria-label="Open encrypted account sign in"
+              title="Sign in or create an encrypted account"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-slate-600 dark:text-zinc-300 bg-slate-50 dark:bg-zinc-900 hover:bg-slate-100 dark:hover:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Account</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -1057,6 +1153,7 @@ export default function App() {
             <BackupSyncView
               state={state}
               onRestoreState={handleRestoreBackupState}
+              onLockWorkspace={handleLockWorkspace}
             />
           )}
         </main>
