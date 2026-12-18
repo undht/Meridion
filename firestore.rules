@@ -1,0 +1,238 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUserProfileShape(data, userId) {
+      return data is map &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 320 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfileCreate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
+        isValidUserProfileShape(data, userId) &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidUserProfileUpdate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
+        isValidUserProfileShape(data, userId) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidCounts(counts) {
+      return counts is map &&
+        counts.keys().hasAll(['goalsCount', 'tasksCount', 'blocksCount', 'notesCount']) &&
+        counts.keys().hasOnly(['goalsCount', 'tasksCount', 'blocksCount', 'notesCount']) &&
+        counts.goalsCount is int && counts.goalsCount >= 0 && counts.goalsCount <= 200 &&
+        counts.tasksCount is int && counts.tasksCount >= 0 && counts.tasksCount <= 5000 &&
+        counts.blocksCount is int && counts.blocksCount >= 0 && counts.blocksCount <= 3000 &&
+        counts.notesCount is int && counts.notesCount >= 0 && counts.notesCount <= 1000;
+    }
+
+    function isValidWorkspaceDataMap(dataMap) {
+      return dataMap is map &&
+        dataMap.keys().hasAll([
+          'schemaVersion',
+          'sleepConfig',
+          'routines',
+          'holidays',
+          'goals',
+          'tasks',
+          'blocks',
+          'sessionLogs',
+          'notes',
+          'personalization'
+        ]) &&
+        dataMap.keys().hasOnly([
+          'schemaVersion',
+          'sleepConfig',
+          'routines',
+          'holidays',
+          'goals',
+          'tasks',
+          'blocks',
+          'sessionLogs',
+          'notes',
+          'personalization'
+        ]) &&
+        dataMap.schemaVersion == 1 &&
+        dataMap.sleepConfig is map &&
+        dataMap.routines is list && dataMap.routines.size() <= 60 &&
+        dataMap.holidays is list && dataMap.holidays.size() <= 200 &&
+        dataMap.goals is list && dataMap.goals.size() <= 200 &&
+        dataMap.tasks is list && dataMap.tasks.size() <= 5000 &&
+        dataMap.blocks is list && dataMap.blocks.size() <= 3000 &&
+        dataMap.sessionLogs is list && dataMap.sessionLogs.size() <= 5000 &&
+        dataMap.notes is list && dataMap.notes.size() <= 1000 &&
+        dataMap.personalization is map;
+    }
+
+    function isValidBackupShape(data, userId) {
+      return data is map &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.schemaVersion == 1 &&
+        data.exportedAt is string && data.exportedAt.size() >= 10 && data.exportedAt.size() <= 64 &&
+        data.sha256Checksum is string && data.sha256Checksum.size() == 64 &&
+        data.sha256Checksum.matches('^[a-f0-9]{64}$') &&
+        isValidCounts(data.counts) &&
+        isValidWorkspaceDataMap(data.data) &&
+        data.images is list && data.images.size() == 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBackupCreate(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'schemaVersion',
+          'exportedAt',
+          'sha256Checksum',
+          'counts',
+          'data',
+          'images',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'schemaVersion',
+          'exportedAt',
+          'sha256Checksum',
+          'counts',
+          'data',
+          'images',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidBackupShape(data, userId) &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidBackupUpdate(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'schemaVersion',
+          'exportedAt',
+          'sha256Checksum',
+          'counts',
+          'data',
+          'images',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'schemaVersion',
+          'exportedAt',
+          'sha256Checksum',
+          'counts',
+          'data',
+          'images',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidBackupShape(data, userId) &&
+        data.updatedAt == request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfileCreate(incoming(), userId);
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfileUpdate(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'email',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /backups/{backupId} {
+        allow get: if isValidId(userId) && isValidId(backupId) && isOwner(userId);
+        allow list: if isValidId(userId) &&
+          isOwner(userId) &&
+          existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(backupId) &&
+          isOwner(userId) &&
+          isValidBackupCreate(incoming(), userId) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(backupId) &&
+          isOwner(userId) &&
+          isValidBackupUpdate(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'schemaVersion',
+            'exportedAt',
+            'sha256Checksum',
+            'counts',
+            'data',
+            'images',
+            'updatedAt'
+          ]) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isValidId(userId) && isValidId(backupId) && isOwner(userId);
+      }
+    }
+  }
+}

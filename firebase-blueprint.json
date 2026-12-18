@@ -1,0 +1,119 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account metadata isolated strictly to the account owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth user ID matching the document owner."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 320,
+          "description": "Verified Google account email address."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Account display name."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user record was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user record was last updated."
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "WorkspaceBackup": {
+      "title": "WorkspaceBackup",
+      "description": "SHA-256 verified portable workspace backup snapshot stored natively in Cloud Firestore for cross-device import/export.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID matching request.auth.uid."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Human-readable backup filename (e.g., ExecutionOS-Backup.json)."
+        },
+        "schemaVersion": {
+          "type": "number",
+          "description": "Portable backup schema version."
+        },
+        "exportedAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 64,
+          "description": "ISO timestamp when the backup bundle was exported."
+        },
+        "sha256Checksum": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "Canonical SHA-256 checksum covering schemaVersion, data, and images."
+        },
+        "counts": {
+          "type": "object",
+          "description": "Summary item counts (goalsCount, tasksCount, blocksCount, notesCount)."
+        },
+        "data": {
+          "type": "object",
+          "description": "Native WorkspaceState object stored as structured Firestore maps and lists."
+        },
+        "images": {
+          "type": "array",
+          "description": "Empty list in Firestore to respect the 1 MB document limit and avoid binary/base64 blobs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "schemaVersion",
+        "exportedAt",
+        "sha256Checksum",
+        "counts",
+        "data",
+        "images",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account root document containing PII isolated exclusively to the authenticated owner."
+    },
+    "/users/{userId}/backups/{backupId}": {
+      "schema": { "$ref": "#/entities/WorkspaceBackup" },
+      "description": "Private per-user workspace backup documents accessible exclusively by the authenticated owner across devices."
+    }
+  }
+}

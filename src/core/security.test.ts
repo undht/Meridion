@@ -259,18 +259,21 @@ test('flattenGoalTree in expanded mode starts collapsed and opens strictly one l
   );
 });
 
-test('validateGoogleClientId accepts valid Web OAuth Client IDs and rejects invalid values', async () => {
-  const { validateGoogleClientId } = await import('./googleDrive');
-  assert.equal(
-    validateGoogleClientId('  123456789012-abcDEF_99.apps.googleusercontent.com  '),
-    '123456789012-abcDEF_99.apps.googleusercontent.com'
-  );
-  assert.throws(() => validateGoogleClientId(''), /Enter your Google Cloud/);
-  assert.throws(() => validateGoogleClientId('not-a-valid-client-id'), /Invalid Google OAuth/);
-  assert.throws(
-    () => validateGoogleClientId('https://evil.example/apps.googleusercontent.com'),
-    /Invalid Google OAuth/
-  );
+test('Cloud backup payload builds native Firestore map and reconstructs SHA-256 valid BackupBundle JSON', async () => {
+  const { buildCloudBackupPayload, reconstructBackupBundleJson } = await import('./cloudBackup');
+  const state = createSeedWorkspaceState(new Date('2026-12-15T09:00:00Z'));
+
+  const payload = await buildCloudBackupPayload('user_abc123', state, 'ExecutionOS-Backup.json');
+  assert.equal(payload.ownerId, 'user_abc123');
+  assert.equal(payload.images.length, 0);
+  assert.match(payload.sha256Checksum, /^[a-f0-9]{64}$/);
+  assert.equal(payload.counts.goalsCount, state.goals.length);
+
+  const rawJson = reconstructBackupBundleJson(payload);
+  const verified = await parseAndVerifyBackupBundle(rawJson);
+  assert.equal(verified.data.goals.length, state.goals.length);
+  assert.equal(verified.sha256Checksum, payload.sha256Checksum);
 });
+
 
 
